@@ -375,10 +375,12 @@ html{background:#000;-webkit-text-size-adjust:100%;height:100%}
 body{position:fixed;inset:0;width:100%;height:100%;cursor:auto;overscroll-behavior:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #screen{position:fixed;z-index:-2;overflow:hidden;background:#000}#vid{position:absolute;object-fit:fill}
 body:not(.mini):not(.playing) #screen{visibility:hidden}
+body.up #play .whole{display:none!important}.touch #play.show .zap.whole{right:calc(7rem + 44px)}
 #ask{position:fixed;inset:0;z-index:20;background:rgba(6,6,6,.75);display:flex;align-items:flex-start;justify-content:center;padding-top:7vh}#ask form{width:min(520px,92vw);background:var(--panel);border-radius:14px;padding:18px}
 #ask label{display:block;font-size:19px;margin-bottom:12px}#ask input{width:100%;font:400 18px Barlow,sans-serif;color:var(--text);background:var(--bg);border:1px solid #626262;border-radius:8px;padding:12px;outline:0;-webkit-user-select:text;user-select:text;touch-action:auto}#ask input:focus{border-color:var(--on)}
 #ask div{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}#ask button{font:400 18px Barlow,sans-serif;border:0;border-radius:8px;padding:10px 24px;background:var(--on);color:var(--ink)}#ask .no{background:var(--up);color:var(--text)}
 #unmute{position:fixed;z-index:9;left:50%;bottom:16%;transform:translateX(-50%);padding:10px 20px;border-radius:22px;background:rgba(8,8,8,.85);color:var(--text);font-size:17px}
+.when{display:block;margin:.4rem 0 1rem;color:var(--dim)}.when select{display:block;width:100%;margin-top:6px;font:400 17px Barlow,sans-serif;color:var(--text);background:var(--bg);border:1px solid #626262;border-radius:8px;padding:11px;touch-action:auto}
 </style></head>
 <body>
 <div id="screen"><video id="vid" playsinline webkit-playsinline disablepictureinpicture></video></div>
@@ -2692,11 +2694,11 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.0', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.3', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
-  var kv = {}, base_ = null, SMALL = { data: 1, device: 1 };
+  var kv = {}, base_ = null, SMALL = { data: 1, device: 1, here: 1 };
   function box_(k) { try { return localStorage.getItem('vaja-' + k); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem('vaja-' + k, v); return true; } catch (e) { return false; } }
   function openBase() { return new Promise(function (ok) { try { var r = indexedDB.open('vaja', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); r.result.createObjectStore('lists'); }; r.onsuccess = function () { base_ = r.result; base_.onclose = function () { base_ = null; }; ok(); }; r.onerror = r.onblocked = function () { ok(); }; } catch (e) { ok(); } }); }
@@ -2819,7 +2821,7 @@ var N = (function () {
 
   // -------------------------------------------------------------- VLC
   function external(u) {
-    kill(); var gone = false; function hid() { gone = true; } document.addEventListener('visibilitychange', hid, { once: true }); window.addEventListener('pagehide', hid, { once: true });
+    if (window.Here) Here.save(); kill(); var gone = false; function hid() { gone = true; } document.addEventListener('visibilitychange', hid, { once: true }); window.addEventListener('pagehide', hid, { once: true });
     (window.GO_ || function (x) { location.href = x; })(DROID ? 'intent:' + u + '#Intent;action=android.intent.action.VIEW;type=video/*;package=org.videolan.vlc;end' : 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(u)); // GO_: the tests look here
     setTimeout(function () { document.removeEventListener('visibilitychange', hid); if (!gone && !document.hidden) say('novlc'); }, 6000);
   }
@@ -2840,7 +2842,7 @@ var N = (function () {
   function pickFile() { var i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; i.onchange = function () { var f = i.files[0]; i.remove(); if (f) f.text().then(function (t) { say('file', t); }); }; document.body.append(i); i.click(); }
 
   // -------------------------------------------------------------- Leaving and coming back, the first touch, and the browser's Back
-  var out = false; document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; say('start'); } });
+  var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; say('start'); } });
   document.addEventListener('touchend', function () { if (!blessed) { blessed = true; if (!S) vid.load(); } }, true); // a video touched once may start by itself later
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); }); document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   function back() {
@@ -2854,7 +2856,7 @@ var N = (function () {
   }
 
   return {
-    page: true, boot: boot, safe: SAFE, img: img, load: load, save: save, version: function () { return ''; }, device: device, helper: window.HELPER_ || '',
+    page: true, boot: boot, bars: function () { return !(navigator.standalone || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement); }, safe: SAFE, img: img, load: load, save: save, version: function () { return ''; }, device: device, helper: window.HELPER_ || '',
     agent: function () { }, clearCache: function () { ask_('lists', 'readwrite', function (s) { s.clear(); }).catch(function () { }); }, amazon: function () { return false; }, localState: function () { return ''; }, localSave: function () { return false; }, localRead: function () { return ''; }, localAsk: function () { },
     savePlace: function () { return ''; }, saveFile: saveFile, saveNew: saveFile, saveQuiet: function () { }, pickFile: pickFile, ask: askText, exit: function () { }, setupStart: function () { }, setupStop: function () { }, setupState: function () { },
     web: function (u) { window.open(u, '_blank', 'noopener'); }, external: external, wide: wide, direct: function () { }, soft: function (yes) { soft = !!yes; }, redraw: function () { },
@@ -3043,6 +3045,55 @@ var N = (function () {
   root.Match = { nation: nation, words: words, holds: holds, groups: groups, parse: parse, country: country, sortKey: sortKey, title: title, plain: plain, link: link, host: idOf, readLink: readLink };
 })(typeof window === 'undefined' ? module.exports : window);
 
+;/* Only in the web version: a page can't save a backup by itself, so it asks after new favorites. How often is up to them. */
+var Asks = (function () {
+  var EVERY = [[1, 'Every New Favorite'], [5, 'Every 5 New Favorites'], [10, 'Every 10 New Favorites'], [25, 'Every 25 New Favorites'], [50, 'Every 50 New Favorites'], [0, 'Don\u2019t Ask']], x = null, timer, b = null;
+  function get() { if (!x) { try { x = JSON.parse(N.load('asks') || '{}'); } catch (e) { } if (!x || typeof x !== 'object') x = {}; if (!(x.n >= 0)) x.n = 0; if (!(x.at >= 0)) x.at = 0; if (!(x.every >= 0)) x.every = 1; } return x; } // n: new favorites since the last backup, at: how many there were when it last asked
+  function put() { N.save('asks', JSON.stringify(x)); }
+  function name() { return EVERY.filter(function (e) { return e[0] === get().every; })[0][1]; }
+  function set(n) { get().every = n; x.at = x.n; put(); }
+  function close() { var was = b; b = null; if (was) drop(was); }
+  /* Waits until they stop adding, and never comes up over a video, a menu or something being typed */
+  function look() {
+    clearTimeout(timer); var s = get(), t = top_(); if (b || !s.every || s.n - s.at < s.every || Kids.on()) return; if (!(t === Main || t.about) || $('ask') || document.hidden) { timer = setTimeout(look, 1000); return; } s.at = s.n; put(); show();
+  }
+  function show() {
+    b = Pass.box({ title: 'Back Up Your Favorites?', text: ['You have ' + plural(get().n, 'new favorite') + ' that ' + (x.n === 1 ? 'isn\u2019t' : 'aren\u2019t') + ' in a backup yet.', 'Tap Back Up, then Save to Files. If it asks, choose Replace.'],
+      btns: [{ label: 'Back Up', act: function () { close(); Main.closing = false; N.saveFile('vaja-backup.json', backup()); } }, { label: 'Not Now', act: close }], back: close });
+    var l = el('label', 'when', 'Ask me after'), s = el('select'); EVERY.forEach(function (e) { var o = el('option', '', e[1]); o.value = e[0]; o.selected = e[0] === get().every; s.appendChild(o); }); s.onchange = function () { set(Number(s.value)); };
+    ['touchstart', 'touchmove', 'touchend', 'click'].forEach(function (n) { l.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); l.appendChild(s); b.side.insertBefore(l, b.row);
+  }
+  return {
+    added: function () { get().n++; put(); clearTimeout(timer); timer = setTimeout(look, 1800); }, saved: function () { get().n = x.at = 0; put(); },
+    row: function (again) { return { label: 'Remind Me to Back Up', sub: 'After you add new favorites.', v: name(), act: function () { Menu('Remind Me to Back Up', EVERY.map(function (e) { return { label: e[1], on: e[0] === get().every, act: function () { set(e[0]); again(); } }; }), '', EVERY.map(function (e) { return e[0]; }).indexOf(get().every)); } }; }
+  };
+})();
+/* An iPhone may close the page while VLC plays. Opened again within a few hours, Vaja goes back to the same category, movie, show or search. Nothing starts to play by itself. */
+var Here = (function () {
+  var KEEP = 4 * 36e5, want = null;
+  function save() {
+    try {
+      if (want || !login()) return; var id = SECTIONS[Main.at][0], x = { t: Date.now(), l: login().id, id: id }; if (Main.view && Main.view.where) x.w = Main.view.where(); if (id === 'search') { x.q = lastSearch; x.k = searchKind; }
+      var d = stack.filter(function (s) { return s.about; })[0]; if (d) x.d = { k: d.about.kind, r: d.about.row[0], n: d.about.row[1] }; N.save('here', JSON.stringify(x));
+    } catch (e) { }
+  }
+  /* True when it went somewhere */
+  function back() {
+    var x = null; try { x = JSON.parse(N.load('here')); } catch (e) { } var age = x ? Date.now() - x.t : -1; if (!x || !(age >= 0 && age < KEEP) || !login() || x.l !== login().id) return false;
+    if (x.id === 'search') { if (Kids.on() || !x.q) return false; lastSearch = String(x.q); searchKind = x.k || null; } else if (!/^(live|movie|series|settings)$/.test(x.id)) return false;
+    want = x.w || x.d ? x : null; Main.go(x.id, true); if (x.id === 'search' && x.d) page(x); return true;
+  }
+  /* The lists are there: to the category and the title in it */
+  function land(kind, v) { var x = want; if (!x || x.id !== kind) return; if (x.w) v.land(x.w); if (x.d) page(x); else want = null; }
+  function page(x) {
+    catalog(x.d.k).then(function (rows) {
+      var r = rows.filter(function (y) { return y[0] === x.d.r && y[1] === x.d.n; })[0], n = 0; if (!r || Kids.on() && Kids.state(x.d.k, r)) { want = null; return; }
+      (function go() { if (want !== x || SECTIONS[Main.at][0] !== x.id || stack.some(function (s) { return s.about; })) { want = null; return; } if (top_() !== Main) { if (n++ < 200) setTimeout(go, 300); else want = null; return; } want = null; Detail(x.d.k, r); })(); // a pop-up comes first
+    }, function () { want = null; });
+  }
+  return { save: save, back: back, land: land };
+})();
+
 ;'use strict';
 /* Vaja Player interface. The remote's buttons arrive through onKey(); video is drawn by the native player behind this page. */
 var $ = function (id) { return document.getElementById(id); };
@@ -3174,7 +3225,7 @@ function favOf(kind, r) { var m = C.link[kind]; return D.favs.filter(function (f
 function toggleFav(kind, r) {
   var f = favOf(kind, r);
   if (f) { D.favs.splice(D.favs.indexOf(f), 1); toast('Removed from Favorites'); }
-  else { f = entry(kind, r); D.favs.push(f); C.link[kind].set(f, r); toast('Added to Favorites'); }
+  else { f = entry(kind, r); Asks.added(); D.favs.push(f); C.link[kind].set(f, r); toast('Added to Favorites'); }
   save();
 }
 /* The logo with a few words, where a picture would be */
@@ -3936,7 +3987,7 @@ function Browse(kind, root) {
     if (!live) setTimeout(function () { if (dead || g !== gen || !/^Loading[^\n]*$/.test(items.o.empty)) return; items.o.empty += '\n\nThis can take a while the first time, or after a content update.'; if (!items.items.length) items.set([]); }, 1200); // a quick one never shows it
     catalog(kind).then(function (r) { if (dead || g !== gen) return; every_ = r; zone = 'a'; build(); var top = -1;
       if (kind === 'series') { cats.set(cats.items, 1); fill(); if (items.items.length) top = 1; } // Continue, unless nothing has been watched yet
-      if (top < 0 && !live) top = popular(cats.items); if (top < 0 && !live) cats.set(cats.items, 0); if (top >= 0) { cats.set(cats.items, top); if (touch && tall()) zone = 'b'; } else if (!cats.cur().n) { var ai = cats.items.map(function (c) { return c.id; }).indexOf(ALL); cats.set(cats.items, live && ai < cats.items.length - 1 ? ai : 2); } fill(); Main.paint(); }, function (e) { if (dead || g !== gen) return; items.o.empty = e.message + T(' Press OK to try again.', ' Tap here to try again.'); items.set([]); v.failed = true; });
+      if (top < 0 && !live) top = popular(cats.items); if (top < 0 && !live) cats.set(cats.items, 0); if (top >= 0) { cats.set(cats.items, top); if (touch && tall()) zone = 'b'; } else if (!cats.cur().n) { var ai = cats.items.map(function (c) { return c.id; }).indexOf(ALL); cats.set(cats.items, live && ai < cats.items.length - 1 ? ai : 2); } fill(); Main.paint(); Here.land(kind, v); }, function (e) { if (dead || g !== gen) return; items.o.empty = e.message + T(' Press OK to try again.', ' Tap here to try again.'); items.set([]); v.failed = true; });
   }
   var low = false; // zone c: false is the small TV, true is the guide under it
   function side_(k) {
@@ -3995,6 +4046,8 @@ function Browse(kind, root) {
     if (shift) { endShift(); return true; } if (!moving) return false; var i = items.items.indexOf(moving); if (i >= 0) { items.i = i; put(i, n, true); } moving = null; save(); items.draw(true); Main.paint(); return true;
   }
   v.held = function () { return !!moving || !!shift; };
+  v.where = function () { var c = cats.cur(), x = items.cur(); return c ? { c: c.id, n: c.name, z: zone === 'a' ? 'a' : 'b', r: x && x.row ? x.row[0] : '', f: items.free } : null; };
+  v.land = function (w) { var n = cats.items.map(function (c) { return c.id + '|' + c.name; }).indexOf(w.c + '|' + w.n); if (n < 0) return; cats.set(cats.items, n); zone = w.z; fill(); var i = items.items.map(function (y) { return y.row ? y.row[0] : ''; }).indexOf(w.r); if (i >= 0) { items.i = i; items.free = w.f; items.draw(); } Main.paint(); };
   v.refresh = function () { var at = items.cur(), id = at && at.row ? at.row[0] : null; catalog(kind).then(function (r) { if (dead) return; every_ = r; v.failed = false; if (live) Player.rebase(Kids.clean(kind, r)); build(true); fill(items.i); var n = id == null ? -1 : items.items.map(function (y) { return y.row ? y.row[0] : ''; }).indexOf(id); if (n >= 0 && n !== items.i) { items.free = null; items.i = n; items.draw(); aside(items.cur()); } Main.paint(); }, function () { if (!dead) load(); }); };
   v.kill = function () { dead = true; document.body.classList.remove('aimtv'); }; load(); return v;
 }
@@ -4380,7 +4433,7 @@ var Stick = {
   /* Whether it saves by itself: on a stick once that is allowed, on a phone once there is a file */
   on: function () { return Stick.can() ? Stick.can() === 'ok' : !!(N.saveQuiet && N.savePlace && N.savePlace()); },
   /* The phone has written its file */
-  kept: function () { D.settings.kept = Date.now(); D.settings.keptFavs = D.favs.length; D.hold = 0; Stick.body = Stick.sent || ''; Stick.sent = ''; save(); Stick.show(); },
+  kept: function () { Asks.saved(); D.settings.kept = Date.now(); D.settings.keptFavs = D.favs.length; D.hold = 0; Stick.body = Stick.sent || ''; Stick.sent = ''; save(); Stick.show(); },
   /* After logging in: asks once to keep a backup here, and brings back one that is already here when there is nothing to lose. */
   greet: function (start) {
     if (!login() || !Stick.can()) return; if (top_() !== Main || Kids.set_()) { Stick.due = !Kids.set_(); return; } Stick.due = false;
@@ -4484,7 +4537,7 @@ function Settings(root) {
       { label: 'Back Up', sub: place ? 'Updates ' + place + '.' : 'Save a copy to this phone.', act: function () {
         if (!place) { first(); return; } Menu('Back Up', [{ label: 'Update the Same File', sub: place, act: first }, { label: 'Save Somewhere Else', sub: 'Uses that one from then on.', act: function () { Main.closing = false; N.saveNew('vaja-backup.json', backup()); } }]);
       } },
-      { label: 'Restore', sub: 'Pick a copy you saved.', act: function () {
+      Asks.row(again), { label: 'Restore', sub: 'Pick a copy you saved.', act: function () {
         Menu('Find Your Backup', [{ label: 'Choose the File', sub: 'Opens your files.', act: function () { Kids.need({ title: 'Restore a Backup?' }, function () { N.pickFile(); }); } }], place && place !== 'vaja-backup.json' ? 'Look for ' + place + ', where you saved it. One from a TV starts with vaja-backup and has the date in its name. It is usually in Downloads.' : 'Look for a file that starts with vaja-backup. It is usually in Downloads, unless you saved it somewhere else. One from a TV has the date in its name.');
       } }
     ];
@@ -4703,7 +4756,7 @@ var Player = (function () {
       var spotFor = el('div', 'badge'); ui.top.insertBefore(spotFor, ui.logo); spotFor.appendChild(ui.tech); spotFor.appendChild(ui.logo);
     }
     else { ui.pause = arrow('Pause', 'pause', pause, true); ui.pause.classList.add('lead'); var over = el('div', 'badge'); ui.top.insertBefore(over, ui.top.firstChild); over.appendChild(ui.tech); over.appendChild(ui.pause); ui.bar.classList.add('film'); ui.rw = arrow('Rewind ' + jumpName(jump('back')), '\u2212' + jumpFace('back'), function () { skip(-1); }, true); ui.ff = arrow('Forward ' + jumpName(jump('ahead')), '+' + jumpFace('ahead'), function () { skip(1); }); [ui.rw, ui.ff].forEach(function (e) { e.classList.toggle('long', /m$/.test(e.textContent)); }); }
-    var out = arrow('Back', 'back', function () { send('back'); }); out.classList.add('zap'); out.classList.add('l'); p.appendChild(out);
+    var out = arrow('Back', 'back', function () { send('back'); }); out.classList.add('zap'); out.classList.add('l'); p.appendChild(out); if (N.bars()) { var whole = arrow('Full Screen', 'back', fill); whole.classList.add('zap'); whole.classList.add('whole'); whole.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></svg>'; p.appendChild(whole); }
     ui.more = tap(el('div', 'more'), tale); ui.more.appendChild(el('span', 'cut')); ui.more.appendChild(el('div', 'mr', 'More')); ui.top.appendChild(ui.more); ui.big = tap(el('div', 'ar fillb'), fill); ui.big.setAttribute('role', 'button'); ui.big.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></svg>Full Screen'; ui.bar.appendChild(ui.big);
     if (PC) [['gear', ui.gear], ['pause', ui.pause], ['live', ui.live], ['rw', ui.rw], ['ff', ui.ff], ['title', ui.title]].forEach(function (x) { if (!x[1]) return; // the blue box follows the mouse here too
       x[1].addEventListener('mouseenter', function () { if (!touch && document.body.classList.contains('mouse') && (x[0] !== 'title' || ui.has)) aim(x[0]); }); x[1].addEventListener('mouseleave', function () { if (!touch && spot === x[0]) { aim(null); show(3000); } }); });
@@ -5039,7 +5092,7 @@ window.onNative = function (kind, x) {
   else if (kind === 'noweb') toast('This device has no web browser to open it in');
   else if (kind === 'setup') { if (Phone.on) Phone.on.ready(x); } else if (kind === 'leave') { Pass.leave(); Player.leave(); Kids.leave(); Stick.auto(); if (Phone.on) drop(Phone.on); } else if (kind === 'start') { Player.resume(); Kids.back(); Pass.back(); Newer.back(); if (!N.noauto) setTimeout(Main.auto, 4000); } else if (kind === 'file') { var b = null; try { b = JSON.parse(x); } catch (e) { } if (b && b.app === 'relay') restored(b); else toast('That file is not a Vaja backup.'); } else if (kind === 'kept') { if (x) Stick.kept(); } else if (kind === 'saved') { if (x) { Stick.sent = Stick.sum(); Stick.kept(); if (stack.length === 1) Main.back(); } toast(x ? 'Backup saved' + (N.savePlace && N.savePlace() ? ' as ' + N.savePlace() : '') : 'Could not save the backup.'); if (x && Main.closing) Main.shut(); Main.closing = false; } else if (kind === 'novlc') toast('If VLC didn\u2019t open, get it free from ' + ('the App Store.'));
 };
-push(Main); if (login()) Main.go(startWith()[0], true); else Main.go('settings', true);
+push(Main); if (login()) { if (!Here.back()) Main.go(startWith()[0], true); } else Main.go('settings', true);
 if (!N.noauto || N.helper) Pass.begin();
 if (!N.noauto) { setTimeout(function () { Stick.greet(true); }, 2500); setTimeout(Main.auto, 6000); setInterval(Main.auto, 6e5); }
 </script><script>N.boot();</script>
