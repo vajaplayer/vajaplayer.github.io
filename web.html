@@ -2694,7 +2694,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.3', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.4', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2835,8 +2835,9 @@ var N = (function () {
     ['click', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'keydown'].forEach(function (n) { w.addEventListener(n, function (e) { e.stopPropagation(); }); }); row.append(no, ok); f.append(h, i, row); w.append(f); document.body.append(w); i.focus();
   }
   function saveFile(name, text) {
+    name = 'vaja-backup-' + device().slice(0, 4).toLowerCase() + '.json'; // one for each device, so an iPad and an iPhone with the same iCloud don't replace each other's
     var file = new File([text], name, { type: 'application/json' });
-    if (IOS && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).then(function () { say('saved', true); }, function (e) { if (!e || e.name !== 'AbortError') say('saved', false); }); return; }
+    if (IOS && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).then(function () { say('saved', true); }, function (e) { if (!e || e.name !== 'AbortError') say('saved', false); if (window.First) First.cancelled(); }); return; }
     var a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000); say('saved', true);
   }
   function pickFile() { var i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; i.onchange = function () { var f = i.files[0]; i.remove(); if (f) f.text().then(function (t) { say('file', t); }); }; document.body.append(i); i.click(); }
@@ -3064,7 +3065,7 @@ var Asks = (function () {
     ['touchstart', 'touchmove', 'touchend', 'click'].forEach(function (n) { l.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); l.appendChild(s); b.side.insertBefore(l, b.row);
   }
   return {
-    added: function () { get().n++; put(); clearTimeout(timer); timer = setTimeout(look, 1800); }, saved: function () { get().n = x.at = 0; put(); },
+    added: function () { get().n++; put(); clearTimeout(timer); timer = setTimeout(look, 1800); }, saved: function () { get().n = x.at = 0; x.id = N.device(); put(); First.done(); }, has: function () { return get().id === N.device(); }, own: function (id) { get().id = id; put(); },
     row: function (again) { return { label: 'Remind Me to Back Up', sub: 'After you add new favorites.', v: name(), act: function () { Menu('Remind Me to Back Up', EVERY.map(function (e) { return { label: e[1], on: e[0] === get().every, act: function () { set(e[0]); again(); } }; }), '', EVERY.map(function (e) { return e[0]; }).indexOf(get().every)); } }; }
   };
 })();
@@ -3092,6 +3093,23 @@ var Here = (function () {
     }, function () { want = null; });
   }
   return { save: save, back: back, land: land };
+})();
+
+/* After the login: a backup with this device's ID has to be made, or an older one brought back. Closing the iPhone's own window twice lets them put it off until the next time. */
+var First = (function () {
+  var b = null, tries = 0, off = false, timer;
+  function close() { var was = b; b = null; if (was) drop(was); }
+  function show() {
+    b = Pass.box({ title: 'Save a Backup First', must: true, text: ['It keeps your favorites and this device\u2019s pass. If this device is ever erased or replaced, the backup brings them back.', 'Tap Back Up, then Save to Files.', 'Used Vaja here before? Bring your old backup back instead.'],
+      btns: [{ label: 'Back Up', act: function () { Main.closing = false; N.saveFile('vaja-backup.json', backup()); } }, { label: 'I Have a Backup', act: function () { N.pickFile(); } }].concat(tries > 1 ? [{ label: 'Skip for Now', act: function () { off = true; close(); } }] : []), back: function () { } });
+  }
+  function look() { clearTimeout(timer); if (b || off || Asks.has() || !login() || Kids.on()) return; if (top_() !== Main || Player.on || $('ask') || document.hidden || !C.cats.live) { timer = setTimeout(look, 700); return; } show(); }
+  /* A backup from this version says which device it was. On a phone that replaced it, the pass comes along. */
+  function file(x) {
+    var id = x && x.web; if (typeof id !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{12}$/.test(id) || id === N.device() || Pass.state() === 'paid') { restored(x); if (id === N.device()) Asks.saved(); return; }
+    var q = Pass.box({ title: 'Is This Backup from This Device?', text: ['Choose Yes if it was made here, or on a device that this one replaces. Its pass comes along.', 'Choose No if the other device is still used. Only the favorites and settings come over.'], btns: [{ label: 'Yes', act: function () { drop(q); restored(x); Asks.own(id); N.save('device', id); close(); setTimeout(function () { location.reload(); }, 1500); } }, { label: 'No, Another Device', act: function () { drop(q); restored(x); } }], back: drop });
+  }
+  return { look: function () { clearTimeout(timer); timer = setTimeout(look, 1500); }, done: close, file: file, cancelled: function () { tries++; if (b && tries > 1) { close(); show(); } } };
 })();
 
 ;'use strict';
@@ -4351,7 +4369,7 @@ function upsert(l, f) {
   l.server = f.server; l.user = f.user; if (f.pass) l.pass = f.pass; l.name = f.name || niceName(f.server); save(); return l;
 }
 /* Switch login, then bring favorites across and say plainly how it went. */
-function connect(l) {
+function connect(l) { First.look();
   D.active = l.id; save(); gen++; C = fresh(); Epg.map = {}; Epg.now = {}; Epg.queue = []; var g = gen, p = catalog('live', true); Main.go('live', true); toast('Connecting to ' + l.name + '\u2026', 60000);
   p.then(function (rows) {
     if (g !== gen) return; if (!rows.length) { toast('Connected, but the provider sent no channels. Check the username and password.', 6000); return; } var f = D.favs.filter(function (x) { return x.kind === 'live'; }), n = f.filter(rowOf).length;
@@ -4396,7 +4414,7 @@ function shapeOf(kind, name) {
   Object.keys(D.shapes).some(function (o) { var b = o.split('|'); if (b[0] === a[0] && b[2] === a[2] && b[3] === a[3] && (!a[1] || !b[1])) { hit = D.shapes[o]; return true; } return false; }); return hit; // one provider names the country, another does not
 }
 function setShape(kind, name, m) { var a = shapeKey(kind, name).split('|'); Object.keys(D.shapes).forEach(function (o) { var b = o.split('|'); if (b[0] === a[0] && b[2] === a[2] && b[3] === a[3] && (b[1] === a[1] || !a[1] || !b[1])) delete D.shapes[o]; }); if (m) D.shapes[a.join('|')] = m; save(); }
-function backup() { return JSON.stringify({ app: 'relay', v: 1, at: Date.now(), favs: D.favs, hist: D.hist, hidden: D.hidden, open: D.open, kids: D.kids, allowed: D.allowed, names: D.names, pin: D.pin, pins: D.pins, last: D.last, low: 1, sort: D.sort, shapes: D.shapes, seasons: D.seasons, moved: D.moved, zones: D.zones, settings: D.settings }); }
+function backup() { return JSON.stringify({ app: 'relay', v: 1, web: N.device(), at: Date.now(), favs: D.favs, hist: D.hist, hidden: D.hidden, open: D.open, kids: D.kids, allowed: D.allowed, names: D.names, pin: D.pin, pins: D.pins, last: D.last, low: 1, sort: D.sort, shapes: D.shapes, seasons: D.seasons, moved: D.moved, zones: D.zones, settings: D.settings }); }
 /* The backup on the stick itself: one press, and by itself on leaving. Native keeps the latest and an older one. */
 var FILE_ = PC ? [{ label: 'Choose a File', sub: 'A backup from another device.', act: function () { N.pickFile(); } }] : [];
 var HERE = N.amazon && N.amazon() ? 'this Fire Stick' : PC ? 'this PC' : 'this device', HERE_ = HERE.replace('t', 'T').replace('device', 'Device');
@@ -5090,9 +5108,9 @@ window.onNative = function (kind, x) {
   if (kind === 'text') { var r = asking; asking = null; if (r) r(x); } else if (kind === 'player') Player.event(x); else if (kind === 'tracks') Player.tracks(x); else if (kind === 'shape') Player.shaped(x); else if (kind === 'allowed') Stick.answer(x); else if (kind === 'phone') fromPhone(x);
   else if (kind === 'update') Newer.event(x); else if (kind === 'away') Pass.leave(); else if (kind === 'near') Pass.back();
   else if (kind === 'noweb') toast('This device has no web browser to open it in');
-  else if (kind === 'setup') { if (Phone.on) Phone.on.ready(x); } else if (kind === 'leave') { Pass.leave(); Player.leave(); Kids.leave(); Stick.auto(); if (Phone.on) drop(Phone.on); } else if (kind === 'start') { Player.resume(); Kids.back(); Pass.back(); Newer.back(); if (!N.noauto) setTimeout(Main.auto, 4000); } else if (kind === 'file') { var b = null; try { b = JSON.parse(x); } catch (e) { } if (b && b.app === 'relay') restored(b); else toast('That file is not a Vaja backup.'); } else if (kind === 'kept') { if (x) Stick.kept(); } else if (kind === 'saved') { if (x) { Stick.sent = Stick.sum(); Stick.kept(); if (stack.length === 1) Main.back(); } toast(x ? 'Backup saved' + (N.savePlace && N.savePlace() ? ' as ' + N.savePlace() : '') : 'Could not save the backup.'); if (x && Main.closing) Main.shut(); Main.closing = false; } else if (kind === 'novlc') toast('If VLC didn\u2019t open, get it free from ' + ('the App Store.'));
+  else if (kind === 'setup') { if (Phone.on) Phone.on.ready(x); } else if (kind === 'leave') { Pass.leave(); Player.leave(); Kids.leave(); Stick.auto(); if (Phone.on) drop(Phone.on); } else if (kind === 'start') { Player.resume(); Kids.back(); Pass.back(); Newer.back(); if (!N.noauto) setTimeout(Main.auto, 4000); } else if (kind === 'file') { var b = null; try { b = JSON.parse(x); } catch (e) { } if (b && b.app === 'relay') First.file(b); else toast('That file is not a Vaja backup.'); } else if (kind === 'kept') { if (x) Stick.kept(); } else if (kind === 'saved') { if (x) { Stick.sent = Stick.sum(); Stick.kept(); if (stack.length === 1) Main.back(); } toast(x ? 'Backup saved' + (N.savePlace && N.savePlace() ? ' as ' + N.savePlace() : '') : 'Could not save the backup.'); if (x && Main.closing) Main.shut(); Main.closing = false; } else if (kind === 'novlc') toast('If VLC didn\u2019t open, get it free from ' + ('the App Store.'));
 };
-push(Main); if (login()) { if (!Here.back()) Main.go(startWith()[0], true); } else Main.go('settings', true);
+push(Main); if (login()) { First.look(); if (!Here.back()) Main.go(startWith()[0], true); } else Main.go('settings', true);
 if (!N.noauto || N.helper) Pass.begin();
 if (!N.noauto) { setTimeout(function () { Stick.greet(true); }, 2500); setTimeout(Main.auto, 6000); setInterval(Main.auto, 6e5); }
 </script><script>N.boot();</script>
