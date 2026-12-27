@@ -2694,7 +2694,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.5', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2759,14 +2759,18 @@ var N = (function () {
   function quietly() { var b = q('unmute'); if (b) b.remove(); vid.muted = false; }
   function fail(s, code, http, why) { if (S !== s || s.over) return; s.over = true; say('player', { error: code, http: http || 0, why: why }); }
   function state(s, n) { if (S !== s || s.state === n || s.over) return; s.state = n; say('player', { state: n }); }
-  var other = {}; // streams that gave the browser's own player sound and no picture: the second player gets one try, and then it is radio
+  /* The browser's own player goes first. When it stops soon after starting, or gives sound and no picture, the second one takes over. Once that has saved two channels, it goes first from then on. */
+  var other = {}, swaps = {}, saved_ = {}, EARLY = 30000, STUCK = 4000; // other: which player a stream needs, 'second' or 'first'. swaps: how often it went back and forth, so it can't go on forever
+  function hls() { return !!(window.Hls && Hls.isSupported()); }
+  function pick(url) { return hls() && (soft || !can() || other[url] === 'second' || load('player') === 'second' && other[url] !== 'first'); }
+  function swap(s, to) { if ((swaps[s.url] || 0) >= 2 || (to === 'second' ? s.second || !hls() : !s.second || soft || !can())) return false; swaps[s.url] = (swaps[s.url] || 0) + 1; other[s.url] = to; start(s.url); return true; }
   function start(url) {
-    kill(); var s = S = { url: url, t0: Date.now(), state: 0, want: true, last: -1, still: 0, frames: 0, fps: 0, gaps: [], seen: 0, second: (soft || other[url] || !can()) && !!(window.Hls && Hls.isSupported()) }; state(s, 2);
+    kill(); var s = S = { url: url, t0: Date.now(), state: 0, want: true, last: -1, still: 0, frames: 0, fps: 0, gaps: [], seen: 0, second: pick(url), fixed: soft || other[url] === 'second' }; state(s, 2);
     if (soft && !s.second) { setTimeout(function () { fail(s, 4005, 0, 'no second player'); }, 50); return; }
     if (s.second) {
       vid.disableRemotePlayback = true; var h = s.h = new Hls({ maxBufferLength: 30, backBufferLength: 60, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4 });
       h.on(Hls.Events.BUFFER_CODECS, function (e, d) { s.codecs = d; });
-      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
+      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400) && swap(s, 'first')) return; fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
       h.loadSource(url); h.attachMedia(vid);
     } else { vid.disableRemotePlayback = false; vid.src = url; }
     play(s); count(s); s.t = setInterval(function () { beat(s); }, 100);
@@ -2785,7 +2789,9 @@ var N = (function () {
     if (S !== s) return; var t = vid.currentTime, now = Date.now(); if (t !== s.last) { if (s.last >= 0 && t > s.last) { s.moved = now; if (!s.began) s.began = now; } s.last = t; }
     var x = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null, n = x ? x.totalVideoFrames : 0; if (n > 0) s.real = true; s.frames = s.real ? n : Math.round(t * 25);
     if (!s.want) { if (s.shown) state(s, 3); return; } if (vid.paused && !vid.ended && s.shown && !full && !q('unmute')) { if (now - (s.nudge || 0) > 1500) { s.nudge = now; play(s); } }
-    var going = s.moved && now - s.moved < 700, pic = vid.videoWidth > 0; if (going && !pic && !s.second && !other[s.url] && now - s.began > 6000 && window.Hls && Hls.isSupported()) { other[s.url] = 1; start(s.url); return; } if (going && (pic || now - s.began > 6000)) { if (!s.shown) { s.shown = true; s.took = now - s.t0; shown(); } state(s, 3); } else if (!going && s.shown && now - (s.moved || 0) > 1200) state(s, 2);
+    var going = s.moved && now - s.moved < 700, pic = vid.videoWidth > 0; if (going && !pic && !s.second && now - s.began > 6000 && swap(s, 'second')) return;
+    if (!s.second && s.began && !vid.ended && now - s.moved > STUCK && s.moved - s.began < EARLY && swap(s, 'second')) return;
+    if (s.fixed && pic && going && now - s.began > 10000 && !saved_[s.url]) { saved_[s.url] = 1; swaps[s.url] = 0; if (Object.keys(saved_).length > 1) save('player', 'second'); } if (going && (pic || now - s.began > 6000)) { if (!s.shown) { s.shown = true; s.took = now - s.t0; shown(); } state(s, 3); } else if (!going && s.shown && now - (s.moved || 0) > 1200) state(s, 2);
   }
   /* The frame rate, from the times of the frames shown */
   function count(s) { if (!vid.requestVideoFrameCallback) return; vid.requestVideoFrameCallback(function f(now, m) { if (S !== s) return; if (s.pt != null) { var d = m.mediaTime - s.pt, k = m.presentedFrames - s.pf; if (d > 0 && k > 0 && d / k < 0.2) s.gaps.push(d / k); if (s.gaps.length >= 50) { var g = s.gaps.sort(function (a, b) { return a - b; }); s.fps = Math.round(1 / g[25]); return; } } s.pt = m.mediaTime; s.pf = m.presentedFrames; vid.requestVideoFrameCallback(f); }); }
@@ -2877,6 +2883,7 @@ var N = (function () {
     box: function (l, t, w, h) { box = [l, t, w, h]; put_(); }, tracks: tracks, track: track,
     status: function () { var s = S; if (!s) return '{}'; return JSON.stringify({ state: s.state, playing: s.want, pos: Math.round(vid.currentTime * 1000), dur: 0, ahead: Math.round(ahead() * 1000), w: vid.videoWidth, h: vid.videoHeight, fps: s.fps, video: vid.videoWidth > 0, frames: s.shown ? s.frames : 0 }); },
     format: function () { var c = S && S.codecs && (S.codecs.video || S.codecs.audiovideo), t = c && c.codec || ''; return JSON.stringify({ name: /^(hvc|hev)/.test(t) ? 'HEVC (H.265)' : /^avc/.test(t) ? 'H.264' : t, h: vid.videoHeight, w: vid.videoWidth }); },
+    fixed: function () { return !!(S && S.second && can()); },
     facts: function () { var x = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : {}, f = JSON.parse(this.format()); return JSON.stringify({ device: 'Web ' + VERSION + ', ' + (IOS ? 'iPhone or iPad' : DROID ? 'Android' : 'computer'), screen: innerWidth + 'x' + innerHeight, box: vid.clientWidth + 'x' + vid.clientHeight, video: (f.name ? f.name + ' ' : '') + vid.videoWidth + 'x' + vid.videoHeight, videoBy: S && S.second ? 'the second player' : 'the browser', sound: S && S.took ? 'started in ' + (S.took / 1000).toFixed(1) + ' s' : 'not started', soundBy: 'the browser', shown: x.totalVideoFrames || 0, late: x.droppedVideoFrames || 0, skipped: 0, fed: 0, pos: vid.currentTime * 1000, ahead: ahead() * 1000 }); }
   };
 })();
@@ -5036,7 +5043,7 @@ var Player = (function () {
     var last = null, t, m = Menu('Stream Details', [], 'Reading\u2026'), hide = m.hide; m.hide = function () { clearInterval(t); hide(); };
     function draw() {
       var f = {}; try { f = JSON.parse(N.facts()); } catch (e) { } function rate(k) { return last ? f[k] - last[k] : 0; }
-      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Vaja ' + (N.version ? N.version() : ''), 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'by ' + f.videoBy, 'Sound: ' + f.sound, 'by ' + f.soundBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Fed ' + f.fed + ' (+' + rate('fed') + '), clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', 'Fix in use: ' + CURES[cure], problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
+      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Vaja ' + (N.version ? N.version() : ''), 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'by ' + f.videoBy, 'Sound: ' + f.sound, 'by ' + f.soundBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', 'Fix in use: ' + (cure || N.fixed() ? 'Yes' : 'No'), problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
     }
     draw(); t = setInterval(draw, 1000);
   }
