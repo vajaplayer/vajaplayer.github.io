@@ -2694,7 +2694,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.4', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.5', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2843,7 +2843,7 @@ var N = (function () {
   function pickFile() { var i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; i.onchange = function () { var f = i.files[0]; i.remove(); if (f) f.text().then(function (t) { say('file', t); }); }; document.body.append(i); i.click(); }
 
   // -------------------------------------------------------------- Leaving and coming back, the first touch, and the browser's Back
-  var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; say('start'); } });
+  var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; say('start'); newest(); } });
   document.addEventListener('touchend', function () { if (!blessed) { blessed = true; if (!S) vid.load(); } }, true); // a video touched once may start by itself later
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); }); document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   function back() {
@@ -2851,9 +2851,19 @@ var N = (function () {
       if (q('ask')) { q('ask').querySelector('.no').click(); history.pushState({ vaja: 1 }, ''); return; } if (stack.length > 1) { history.pushState({ vaja: 1 }, ''); onKey('back'); return; } if (tall() && Main.view && Main.view.up && Main.view.up()) { history.pushState({ vaja: 1 }, ''); return; } history.back();
     });
   }
+  /* An iPhone can hold on to an old copy of the page. So it asks for the newest one each time it opens or comes back, and starts over with that when nothing is playing or being typed. The place, login and favorites stay. */
+  var asked = 0, waitT;
+  function newest() {
+    if (Date.now() - asked < 60000) return; asked = Date.now();
+    real(location.pathname, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      var m = /VERSION = '(\d+)\.(\d+)'/.exec(t), v = VERSION.split('.'), had = ''; if (!m || !(+m[1] > +v[0] || +m[1] === +v[0] && +m[2] > +v[1])) return; m = m[1] + '.' + m[2];
+      try { had = sessionStorage.getItem('vaja-new'); } catch (e) { return; } if (had === m) return; // once is enough: never round and round
+      (function go() { clearTimeout(waitT); if (S || q('ask') || document.hidden || (window.stack && stack.length > 1)) { waitT = setTimeout(go, 1500); return; } try { sessionStorage.setItem('vaja-new', m); } catch (e) { return; } location.reload(); })();
+    }).catch(function () { });
+  }
   function boot() {
     var late = new Promise(function (r) { setTimeout(r, 3000); }); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () { });
-    Promise.race([openBase().then(readAll), late]).then(function () { var s = document.createElement('script'); s.textContent = q('code').textContent; q('code').remove(); document.body.appendChild(s); back(); });
+    Promise.race([openBase().then(readAll), late]).then(function () { var s = document.createElement('script'); s.textContent = q('code').textContent; q('code').remove(); document.body.appendChild(s); back(); newest(); });
   }
 
   return {
