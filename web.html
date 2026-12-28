@@ -2696,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.8', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.9', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2806,12 +2806,30 @@ var N = (function () {
   function sound(stopped) { if (q('unmute')) return; var b = document.createElement('div'); b.id = 'unmute'; b.setAttribute('role', 'button'); b.textContent = stopped ? 'Tap to Play' : 'Tap for Sound'; ['touchstart', 'touchend', 'click'].forEach(function (n) { b.addEventListener(n, function (e) { e.stopPropagation(); if (n === 'touchstart') return; if (e.cancelable) e.preventDefault(); quietly(); if (S && S.want) vid.play().catch(function () { }); }); }); document.body.appendChild(b); }
   vid.addEventListener('error', function () { var s = S; if (!s || s.h || !vid.error || !vid.getAttribute('src')) return; var c = vid.error.code; fail(s, c === 2 ? 2001 : 4000 + c, 0, 'browser ' + c + (vid.error.message ? ' ' + vid.error.message.slice(0, 80) : '')); });
   vid.addEventListener('ended', function () { if (S) state(S, 4); });
+  vid.addEventListener('seeking', function () { if (S) S.last = vid.currentTime; }); // a push forward isn't playing
+  /* An iPhone (iOS 27) can say it is ready, has video saved up and isn't paused, and still stand still, in both players (hls.js issue 8177). It did so on John's right after opening Vaja.
+     Then nothing is opened again: the iPhone gets a kick where it is, each time a stronger one. True: busy with that. */
+  var KICKS = ['pause', 'push', 'mute', 'sound'], ctx = null;
+  function wake() { try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); var b = ctx.createBufferSource(); b.buffer = ctx.createBuffer(1, 4410, 44100); b.connect(ctx.destination); if (ctx.state !== 'running') ctx.resume().catch(function () { }); b.start(0); } catch (e) { } } // silence, so the sound of the iPhone is on
+  function kick(s, now, going) {
+    if (going) {
+      s.stood = 0; if (s.hush && now - s.hush > 3000) { s.hush = 0; s.heard = now; wake(); vid.muted = false; note('sound back on'); }
+      if (s.k && !s.fine && now - s.kAt > 8000) { s.fine = true; note('runs since ' + KICKS[s.k - 1]); } if (s.k && now - s.kAt > 20000) s.k = 0; return false;
+    }
+    if (vid.ended || full || vid.paused || vid.readyState < 3 || ahead() < 1 || q('unmute')) { s.stood = 0; return false; }
+    if (!s.stood) s.stood = now; if (now - s.stood < 1200 || now - (s.kAt || 0) < 1800) return true;
+    if (s.heard && now - s.heard < 6000) { s.heard = 0; s.kAt = now; note('sound stops it'); vid.muted = true; play(s); sound(); return true; }
+    if ((s.k || 0) >= KICKS.length) return false; var k = KICKS[s.k || 0]; s.k = (s.k || 0) + 1; s.kAt = now; s.fine = false; note('kick: ' + k);
+    if (k === 'push') { try { vid.currentTime = vid.currentTime + 0.1; } catch (e) { } } else if (k === 'mute') { vid.muted = true; s.hush = now; vid.pause(); } else { if (k === 'sound') { vid.muted = false; s.hush = 0; wake(); } vid.pause(); }
+    play(s); return true;
+  }
   /* Moving time means it plays. Some browsers say nothing else about a live stream. */
   function beat(s) {
     if (S !== s) return; var t = vid.currentTime, now = Date.now(); if (t !== s.last) { if (s.last >= 0 && t > s.last) { s.moved = now; if (!s.began) s.began = now; } s.last = t; }
     var x = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null, n = x ? x.totalVideoFrames : 0; if (n > 0) s.real = true; s.frames = s.real ? n : Math.round(t * 25);
     if (!s.want) { if (s.shown) state(s, 3); return; } if (vid.paused && !vid.ended && s.shown && !full && !q('unmute')) { if (now - (s.nudge || 0) > 1500) { s.nudge = now; play(s); } }
     var going = s.moved && now - s.moved < 700, pic = vid.videoWidth > 0; if (going && !pic && !s.second && now - s.began > 6000 && swap(s, 'second')) return;
+    if (kick(s, now, going)) { if (s.shown && now - (s.moved || 0) > 1200) state(s, 2); return; }
     if (!s.second && s.began && !vid.ended && now - s.moved > STUCK && s.moved - s.began < EARLY && swap(s, 'second')) return;
     /* hls.js gives sound and no picture, or has video saved up and its clock stands still: the backup */
     if (s.second && going && !pic && now - s.began > 6000 && swap(s, 'first')) return;
@@ -2877,7 +2895,7 @@ var N = (function () {
 
   // -------------------------------------------------------------- Leaving and coming back, the first touch, and the browser's Back
   var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); note('left'); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; note('back'); say('start'); newest(); } });
-  document.addEventListener('touchend', function () { if (!blessed) { blessed = true; if (!S) vid.load(); } }, true); // a video touched once may start by itself later
+  document.addEventListener('touchend', function () { if (!blessed) { blessed = true; if (IOS) wake(); if (!S) vid.load(); } }, true); // a video touched once may start by itself later
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); }); document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   function back() {
     history.pushState({ vaja: 1 }, ''); window.addEventListener('popstate', function () {
@@ -5059,7 +5077,7 @@ var Player = (function () {
     var s = st(), now = Date.now(), late = now - checked > 1000; checked = now; radio(s);
     if (late || s.state !== 3 || !s.playing || !s.video || !s.frames) { moved = now; movingSince = 0; lastFrames = s.frames || 0; return; }
     if (s.frames !== lastFrames) { lastFrames = s.frames; moved = now; if (!movingSince) movingSince = now; else if (movingSince > 1 && now - movingSince > 2500) { movingSince = 1; thawed(); } return; }
-    if (now - moved > (s.h > 1100 ? 5000 : s.frames < 60 ? 1500 : 3500)) { moved = now; movingSince = 0; thaw(); } else if (now - moved > 900 && movingSince > 1) movingSince = 0;
+    if (now - moved > 12000) { moved = now; movingSince = 0; thaw(); } else if (now - moved > 900 && movingSince > 1) movingSince = 0;
   }
   var flowing = false; // it was playing, so when it stops to load, that is the stream being slow and not a start or a skip
   function tick() {
