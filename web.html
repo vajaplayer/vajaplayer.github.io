@@ -2696,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.13', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.14', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2785,6 +2785,13 @@ var N = (function () {
   var born = Date.now(), notes = [];
   function note(t) { notes.push(Math.round((Date.now() - born) / 1000) + ' ' + t); if (notes.length > 40) notes.splice(12, 1); } // the first ones matter most
   function how() { return 'ahead ' + Math.round(ahead()) + (vid.paused ? ' paused' : '') + ' r' + vid.readyState; }
+  /* Live TV comes in pieces of up to 10 seconds. hls.js can show one while it is still coming in (progressive, which its makers call experimental), so a channel starts seconds sooner.
+     When that goes wrong on a channel, it starts there the usual way, whole pieces. After two of those, all do until Vaja is closed. */
+  var whole = {};
+  function sooner(url) { return !whole[url] && Object.keys(whole).length < 2; }
+  function usual(s, why) { if (S !== s || !s.early) return false; whole[s.url] = 1; note('usual start: ' + why); start(s.url); return true; }
+  /* hls.js only goes to the start of the video when the first piece is all there. With a second and a half of it, it can. */
+  function first(s) { if (S !== s || !s.early || s.sought || vid.seeking) return; var b = vid.buffered; if (!b.length) return; var a = b.start(0); if (vid.currentTime >= a - 0.05) { s.sought = true; return; } if (b.end(0) - a < 1.5) return; s.sought = true; vid.currentTime = a + 0.05; }
   /* The same player again in a second, twice at most. It says nothing about the player. */
   var early = {};
   function soon(s) { var x = early[s.url]; if (!x || Date.now() - x.at > 60000) x = early[s.url] = { n: 0 }; x.at = Date.now(); if (++x.n > 2) return false; setTimeout(function () { if (S === s && s.want) start(s.url); }, 1000); return true; }
@@ -2793,10 +2800,11 @@ var N = (function () {
     if (soft && !hls()) { setTimeout(function () { fail(s, 4005, 0, 'no second player'); }, 50); return; }
     note(s.second ? 'opens' : 'opens in ' + (IOS ? 'Apple\u2019s' : 'the browser\u2019s')); clear();
     if (s.second) {
-      vid.disableRemotePlayback = true; var h = s.h = new Hls({ maxBufferLength: 30, backBufferLength: 60, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4 });
+      vid.disableRemotePlayback = true; var h = s.h = new Hls({ progressive: s.early = sooner(s.url), maxBufferLength: 30, backBufferLength: 60, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4 });
+      h.on(Hls.Events.BUFFER_APPENDED, function () { first(s); });
       h.on(Hls.Events.BUFFER_CODECS, function (e, d) { s.codecs = d; });
       h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (S === s) note(d.details + (c ? ' ' + c : ''));
-        if (S === s && d.details === 'manifestParsingError' && soon(s)) return; /* an answer, but no channel in it: the provider isn't ready yet */ if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400)) { if (d.type === 'networkError' && !s.began && d.details === 'manifestLoadError' && navigator.onLine !== false) { var o = host(s.url); (far[o] = far[o] || {})[s.url] = 1; } if (swap(s, 'first', d.details)) return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
+        if (S === s && d.details === 'manifestParsingError' && soon(s)) return; if (d.type !== 'networkError' && usual(s, d.details)) return; /* an answer, but no channel in it: the provider isn't ready yet */ if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400)) { if (d.type === 'networkError' && !s.began && d.details === 'manifestLoadError' && navigator.onLine !== false) { var o = host(s.url); (far[o] = far[o] || {})[s.url] = 1; } if (swap(s, 'first', d.details)) return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
       h.loadSource(url); h.attachMedia(vid);
     } else { vid.disableRemotePlayback = false; vid.src = url; }
     if (s.want) play(s); count(s); s.t = setInterval(function () { beat(s); }, 100);
@@ -2818,7 +2826,7 @@ var N = (function () {
     if (vid.ended || full || vid.readyState < 3 || ahead() < 1 || q('unmute')) { s.stood = 0; return false; }
     if (!s.stood) s.stood = now; if (now - s.stood < 1200 || now - (s.kAt || 0) < 2500) return true;
     if (!s.k) { s.k = true; s.kAt = now; note('pause and play'); vid.pause(); play(s); return true; }
-    if (!IOS) return false; if (!s.told) { s.told = true; note('says to leave'); say('player', { held: /iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad' }); } return true;
+    if (usual(s, 'stood still')) return true; if (!IOS) return false; if (!s.told) { s.told = true; note('says to leave'); say('player', { held: /iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad' }); } return true;
   }
   /* Moving time means it plays. Some browsers say nothing else about a live stream. */
   function beat(s) {
@@ -2892,7 +2900,7 @@ var N = (function () {
   function pickFile() { var i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; i.onchange = function () { var f = i.files[0]; i.remove(); if (f) f.text().then(function (t) { say('file', t); }); }; document.body.append(i); i.click(); }
 
   // -------------------------------------------------------------- Leaving and coming back, the first touch, and the browser's Back
-  var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); note('left'); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; note('back'); other = {}; swapped = {}; // a fresh start with Vaja's own player
+  var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); note('left'); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; note('back'); other = {}; swapped = {}; whole = {}; // a fresh start with Vaja's own player
       say('start'); newest(); } });
   document.addEventListener('touchend', function () { if (!blessed) { blessed = true; if (!S) vid.load(); } }, true); // a video touched once may start by itself later
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); }); document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
