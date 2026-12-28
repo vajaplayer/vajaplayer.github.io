@@ -2696,11 +2696,11 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.1', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.2', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
-  var kv = {}, base_ = null, SMALL = { data: 1, device: 1, here: 1 };
+  var kv = {}, base_ = null, SMALL = { data: 1, device: 1, here: 1, mark: 1, take: 1, from: 1, moved: 1, vlc: 1 };
   function box_(k) { try { return localStorage.getItem('vaja-' + k); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem('vaja-' + k, v); return true; } catch (e) { return false; } }
   function openBase() { return new Promise(function (ok) { try { var r = indexedDB.open('vaja', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); r.result.createObjectStore('lists'); }; r.onsuccess = function () { base_ = r.result; base_.onclose = function () { base_ = null; }; ok(); }; r.onerror = r.onblocked = function () { ok(); }; } catch (e) { ok(); } }); }
@@ -2713,6 +2713,14 @@ var N = (function () {
   function device() {
     var d = load('device'); if (/^[0-9A-HJKMNP-TV-Z]{12}$/.test(d)) { if (!box_('device')) put('device', d); return d; } var b = crypto.getRandomValues(new Uint8Array(12)); d = ''; for (var i = 0; i < 12; i++) d += '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[b[i] & 31]; save('device', d); return d;
   }
+  /* Only this phone knows its mark: it is never in a backup. With it the helper can tell two phones with the same ID apart, so a pass is on one of them. */
+  function mark() { var m = load('mark'); if (/^[0-9A-Z]{20}$/.test(m)) return m; var b = crypto.getRandomValues(new Uint8Array(20)); m = ''; for (var i = 0; i < 20; i++) m += '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[b[i] & 31]; save('mark', m); return m; }
+  function asks() { var f = load('from'); return '&os=' + (IOS ? 'ios' : 'web') + '&mark=' + mark() + (load('take') ? '&take=1' : '') + (f ? '&from=' + f : ''); }
+  function told(x) { if (x.mine) ['take', 'from'].forEach(function (k) { if (load(k)) save(k, ''); }); } // an older helper doesn't say this, then it is asked again
+  /* A backup from here was brought back on another phone with Yes. From now on this one goes by a new ID. */
+  function moved(paid) { save('from', device()); save('take', ''); save('device', ''); if (paid) save('moved', '1'); return device(); }
+  /* The ID in a backup, and the pass with it, comes to this phone */
+  function take(id) { save('device', id); save('take', '1'); save('from', ''); save('moved', ''); }
 
   // -------------------------------------------------------------- The provider: /api and /list are answered here
   var real = window.fetch.bind(window), FIELDS = { live: ['stream_id', 'name', 'category_id', 'stream_icon', 'epg_channel_id', 'tv_archive', 'num', 'added'], movie: ['stream_id', 'name', 'category_id', 'stream_icon', 'container_extension', 'rating', 'added'], series: ['series_id', 'name', 'category_id', 'cover', 'releaseDate', 'rating', 'last_modified'] };
@@ -2834,6 +2842,8 @@ var N = (function () {
     setTimeout(function () { document.removeEventListener('visibilitychange', hid); if (!gone && !document.hidden) say('novlc'); }, 6000);
   }
 
+  function getVlc() { (window.GO_ || function (x) { location.href = x; })('https://apps.apple.com/app/id650377962'); } // VideoLAN's own page: an iPhone opens it in the App Store
+
   // -------------------------------------------------------------- Asking for text, files and pages
   function askText(title, value, kind) {
     var old = q('ask'); if (old) old.remove(); var w = document.createElement('div'); w.id = 'ask'; var f = document.createElement('form'), h = document.createElement('label'), i = document.createElement('input'), row = document.createElement('div'), ok = document.createElement('button'), no = document.createElement('button'), over = false;
@@ -2876,10 +2886,10 @@ var N = (function () {
   }
 
   return {
-    page: true, boot: boot, bars: function () { return !(navigator.standalone || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement); }, safe: SAFE, img: img, load: load, save: save, version: function () { return ''; }, device: device, helper: window.HELPER_ || '',
+    page: true, boot: boot, bars: function () { return !(navigator.standalone || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement); }, safe: SAFE, img: img, load: load, save: save, version: function () { return ''; }, device: device, asks: asks, told: told, moved: moved, take: take, ios: IOS, helper: window.HELPER_ || '',
     agent: function () { }, clearCache: function () { ask_('lists', 'readwrite', function (s) { s.clear(); }).catch(function () { }); }, amazon: function () { return false; }, localState: function () { return ''; }, localSave: function () { return false; }, localRead: function () { return ''; }, localAsk: function () { },
     savePlace: function () { return ''; }, saveFile: saveFile, saveNew: saveFile, saveQuiet: function () { }, pickFile: pickFile, ask: askText, exit: function () { }, setupStart: function () { }, setupStop: function () { }, setupState: function () { },
-    web: function (u) { window.open(u, '_blank', 'noopener'); }, external: external, wide: wide, direct: function () { }, soft: function (yes) { soft = !!yes; }, redraw: function () { },
+    web: function (u) { window.open(u, '_blank', 'noopener'); }, external: external, getVlc: getVlc, wide: wide, direct: function () { }, soft: function (yes) { soft = !!yes; }, redraw: function () { },
     play: function (url) { start(url); }, stop: function () { kill(); }, black: function () { vid.style.visibility = 'hidden'; },
     pause: function (yes) { var s = S; if (!s) return; s.want = !yes; if (yes) vid.pause(); else { s.moved = 0; play(s); } }, seek: function () { },
     aspect: function (m, how) { then = m === 1 || m === 2 ? 0 : m; if (how === 2) { pending = true; return; } pending = false; mode = then; fit(); },
@@ -3115,21 +3125,34 @@ var Here = (function () {
   return { save: save, back: back, land: land };
 })();
 
-/* After the login: a backup with this device's ID has to be made, or an older one brought back. Closing the iPhone's own window twice lets them put it off until the next time. */
+/* After the login, one at a time: where to get VLC, then a backup. The backup with this device's ID has to be made, or an older one brought back. Closing the iPhone's own window twice lets them put it off until the next time. */
 var First = (function () {
-  var b = null, tries = 0, off = false, timer;
+  var b = null, g = null, tries = 0, off = false, timer;
   function close() { var was = b; b = null; if (was) drop(was); }
   function show() {
     b = Pass.box({ title: 'Save a Backup First', must: true, text: ['It keeps your favorites and this device\u2019s pass. If this device is ever erased or replaced, the backup brings them back.', 'Tap Back Up, then Save to Files.', 'Used Vaja here before? Bring your old backup back instead.'],
       btns: [{ label: 'Back Up', act: function () { Main.closing = false; N.saveFile('vaja-backup.json', backup()); } }, { label: 'I Have a Backup', act: function () { N.pickFile(); } }].concat(tries > 1 ? [{ label: 'Skip for Now', act: function () { off = true; close(); } }] : []), back: function () { } });
   }
-  function look() { clearTimeout(timer); if (b || off || Asks.has() || !login() || Kids.on()) return; if (top_() !== Main || Player.on || $('ask') || document.hidden || !C.cats.live) { timer = setTimeout(look, 700); return; } show(); }
-  /* A backup from this version says which device it was. On a phone that replaced it, the pass comes along. */
+  function next() { var was = g; g = null; if (was) drop(was); look_(); }
+  function vlc() {
+    function done() { N.save('vlc', '1'); next(); }
+    g = Pass.box({ title: 'Get VLC for Movies and Series', must: true, text: ['Live TV plays right here in Vaja. Movies and series play in VLC, a free app.', 'Get it now, then come back to Vaja.'],
+      btns: [{ label: 'Get VLC from the App Store', act: function () { done(); N.getVlc(); } }, { label: 'I Already Have It', act: done }], back: function () { } });
+  }
+  function moved() {
+    function done() { N.save('moved', ''); next(); }
+    g = Pass.box({ title: 'Your Pass Moved', must: true, text: ['Your backup was used on another iPhone or iPad, or in Vaja on your Home Screen. The pass is there now.', 'Your favorites and settings are still here. If you still use Vaja here, it can have its own pass.'], btns: [{ label: 'OK', act: done }], back: done });
+  }
+  /* A movie was tapped, and Vaja is still in front. Not over a channel, a menu or another question */
+  function noVlc() { if (Player.on || $('ask') || Kids.on() || stack.some(function (x) { return x !== Main && !x.about; })) return; var n = Pass.box({ title: 'Did VLC Open?', text: ['Movies and series play in VLC, a free app. If nothing happened, get it here.'], btns: [{ label: 'Get VLC from the App Store', act: function () { drop(n); N.getVlc(); } }, { label: 'Not Now', act: function () { drop(n); } }], back: drop }); }
+  function look_() { clearTimeout(timer); timer = setTimeout(look, 1500); }
+  function look() { clearTimeout(timer); if (b || g || !login() || Kids.on()) return; var show_ = N.load('moved') ? moved : N.ios && !N.load('vlc') ? vlc : off || Asks.has() ? null : show; if (!show_) return; if (top_() !== Main || Player.on || $('ask') || document.hidden || !C.cats.live) { timer = setTimeout(look, 700); return; } show_(); }
+  /* A backup from this version says which device it was. On a phone that replaced it, the pass comes along, and the other one no longer has it. */
   function file(x) {
     var id = x && x.web; if (typeof id !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{12}$/.test(id) || id === N.device() || Pass.state() === 'paid') { restored(x); if (id === N.device()) Asks.saved(); return; }
-    var q = Pass.box({ title: 'Is This Backup from This Device?', text: ['Choose Yes if it was made here, or on a device that this one replaces. Its pass comes along.', 'Choose No if the other device is still used. Only the favorites and settings come over.'], btns: [{ label: 'Yes', act: function () { drop(q); restored(x); Asks.own(id); N.save('device', id); close(); setTimeout(function () { location.reload(); }, 1500); } }, { label: 'No, Another Device', act: function () { drop(q); restored(x); } }], back: drop });
+    var q = Pass.box({ title: 'Is This Backup from This Device?', text: ['Choose Yes if it was made here, or on a device that this one replaces. The pass moves here, and the other device won\u2019t have it anymore.', 'Choose No if the other device is still used. Only the favorites and settings come over.'], btns: [{ label: 'Yes, Move the Pass Here', act: function () { drop(q); restored(x); Asks.own(id); N.take(id); close(); setTimeout(function () { location.reload(); }, 1500); } }, { label: 'No, Another Device', act: function () { drop(q); restored(x); } }], back: drop });
   }
-  return { look: function () { clearTimeout(timer); timer = setTimeout(look, 1500); }, done: close, file: file, cancelled: function () { tries++; if (b && tries > 1) { close(); show(); } } };
+  return { look: look_, noVlc: noVlc, done: close, file: file, cancelled: function () { tries++; if (b && tries > 1) { close(); show(); } } };
 })();
 
 ;'use strict';
@@ -4643,10 +4666,11 @@ var Pass = (function () {
     if (!id || !HELPER || busy) return; busy = true; clearTimeout(retry); var done = false, t = setTimeout(function () { end(null); }, 9000);
     function end(x) {
       if (done) return; done = true; clearTimeout(t); busy = false;
-      if (x) { fails = 0; Newer.got(x.app); s = good(x) ? x : { state: 'off' }; at = clock_(); } else { if (!polling) s = null; if (!boxes.length) retry = setTimeout(check, [15, 60, 300, 900, 1800][Math.min(4, fails++)] * 1000); }
+      if (x && x.state === 'moved') { id = Pass.id = N.moved(x.paid); First.look(); check(polling); return; }
+      if (x) { N.told(x); fails = 0; Newer.got(x.app); s = good(x) ? x : { state: 'off' }; at = clock_(); } else { if (!polling) s = null; if (!boxes.length) retry = setTimeout(check, [15, 60, 300, 900, 1800][Math.min(4, fails++)] * 1000); }
       if (!x && !polling || state() === 'off') waiting = false; settle();
     }
-    fetch(HELPER + '/status?id=' + id + OS_, { cache: 'no-store' }).then(function (q) { if (!q.ok) throw 0; return q.json(); }).then(end, function () { end(null); });
+    fetch(HELPER + '/status?id=' + id + N.asks(), { cache: 'no-store' }).then(function (q) { if (!q.ok) throw 0; return q.json(); }).then(end, function () { end(null); });
   }
   function settle() {
     boxes.forEach(function (x) { if (x.had != null) x.had = Math.min(x.had, Math.max(0, left('paid'))); }); // a pass that was taken away meanwhile doesn't count as had
@@ -5128,7 +5152,7 @@ window.onNative = function (kind, x) {
   if (kind === 'text') { var r = asking; asking = null; if (r) r(x); } else if (kind === 'player') Player.event(x); else if (kind === 'tracks') Player.tracks(x); else if (kind === 'shape') Player.shaped(x); else if (kind === 'allowed') Stick.answer(x); else if (kind === 'phone') fromPhone(x);
   else if (kind === 'update') Newer.event(x); else if (kind === 'away') Pass.leave(); else if (kind === 'near') Pass.back();
   else if (kind === 'noweb') toast('This device has no web browser to open it in');
-  else if (kind === 'setup') { if (Phone.on) Phone.on.ready(x); } else if (kind === 'leave') { Pass.leave(); Player.leave(); Kids.leave(); Stick.auto(); if (Phone.on) drop(Phone.on); } else if (kind === 'start') { Player.resume(); Kids.back(); Pass.back(); Newer.back(); if (!N.noauto) setTimeout(Main.auto, 4000); } else if (kind === 'file') { var b = null; try { b = JSON.parse(x); } catch (e) { } if (b && b.app === 'relay') First.file(b); else toast('That file is not a Vaja backup.'); } else if (kind === 'kept') { if (x) Stick.kept(); } else if (kind === 'saved') { if (x) { Stick.sent = Stick.sum(); Stick.kept(); if (stack.length === 1) Main.back(); } toast(x ? 'Backup saved' + (N.savePlace && N.savePlace() ? ' as ' + N.savePlace() : '') : 'Could not save the backup.'); if (x && Main.closing) Main.shut(); Main.closing = false; } else if (kind === 'novlc') toast('If VLC didn\u2019t open, get it free from ' + ('the App Store.'));
+  else if (kind === 'setup') { if (Phone.on) Phone.on.ready(x); } else if (kind === 'leave') { Pass.leave(); Player.leave(); Kids.leave(); Stick.auto(); if (Phone.on) drop(Phone.on); } else if (kind === 'start') { Player.resume(); Kids.back(); Pass.back(); Newer.back(); if (!N.noauto) setTimeout(Main.auto, 4000); } else if (kind === 'file') { var b = null; try { b = JSON.parse(x); } catch (e) { } if (b && b.app === 'relay') First.file(b); else toast('That file is not a Vaja backup.'); } else if (kind === 'kept') { if (x) Stick.kept(); } else if (kind === 'saved') { if (x) { Stick.sent = Stick.sum(); Stick.kept(); if (stack.length === 1) Main.back(); } toast(x ? 'Backup saved' + (N.savePlace && N.savePlace() ? ' as ' + N.savePlace() : '') : 'Could not save the backup.'); if (x && Main.closing) Main.shut(); Main.closing = false; } else if (kind === 'novlc') First.noVlc(); else if (kind === 'never') toast('VLC is not installed. You can get it free from ' + (PC ? 'videolan.org.' : 'your app store.'));
 };
 push(Main); if (login()) { First.look(); if (!Here.back()) Main.go(startWith()[0], true); } else Main.go('settings', true);
 if (!N.noauto || N.helper) Pass.begin();
