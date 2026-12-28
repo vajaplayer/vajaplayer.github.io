@@ -2696,11 +2696,11 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.6', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.7', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
-  var kv = {}, base_ = null, SMALL = { data: 1, device: 1, here: 1, mark: 1, take: 1, from: 1, moved: 1, vlc: 1, noticket: 1 };
+  var kv = {}, base_ = null, SMALL = { data: 1, device: 1, here: 1, mark: 1, take: 1, from: 1, moved: 1, vlc: 1 };
   function box_(k) { try { return localStorage.getItem('vaja-' + k); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem('vaja-' + k, v); return true; } catch (e) { return false; } }
   function openBase() { return new Promise(function (ok) { try { var r = indexedDB.open('vaja', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); r.result.createObjectStore('lists'); }; r.onsuccess = function () { base_ = r.result; base_.onclose = function () { base_ = null; }; ok(); }; r.onerror = r.onblocked = function () { ok(); }; } catch (e) { ok(); } }); }
@@ -2767,33 +2767,30 @@ var N = (function () {
   function can() { return vid.canPlayType('application/vnd.apple.mpegurl') || vid.canPlayType('application/x-mpegURL'); }
   function kill() { var s = S; S = null; if (!s) return; if (ticks[s.url] && !s.over && (s.began || s.tick)) ticks[s.url].at = Date.now(); clearInterval(s.t); if (s.h) try { s.h.destroy(); } catch (e) { } quietly(); vid.pause(); vid.removeAttribute('src'); vid.load(); }
   function quietly() { var b = q('unmute'); if (b) b.remove(); vid.muted = false; }
-  function fail(s, code, http, why) { if (S !== s || s.over) return; s.over = true; delete ticks[s.url]; say('player', { error: code, http: http || 0, why: why }); }
+  function fail(s, code, http, why) { if (S !== s || s.over) return; s.over = true; delete ticks[s.url]; if (!s.second) delete other[s.url]; say('player', { error: code, http: http || 0, why: why }); }
   function state(s, n) { if (S !== s || s.state === n || s.over) return; s.state = n; say('player', { state: n }); }
-  /* The browser's own player goes first. When it stops soon after starting, or gives sound and no picture, the second one takes over. Once that has saved two channels, it goes first from then on. */
-  var other = {}, swaps = {}, saved_ = {}, EARLY = 30000, STUCK = 4000; // other: which player a stream needs, 'second' or 'first'. swaps: how often it went back and forth, so it can't go on forever
+  /* hls.js goes first: on John's iPhone the browser's own player often couldn't get a channel going. The browser's own is the backup, and the only one on older iPhones.
+     One change of player for a channel, and not again within a minute. A provider that hls.js can't reach at all (twice) starts with the backup until Vaja is closed. */
+  var other = {}, swapped = {}, far = {}, EARLY = 30000, STUCK = 4000, FROZEN = 6000; // other: channels that need the browser's own player ('first'). far: channels hls.js couldn't reach, by provider
   function hls() { return !!(window.Hls && Hls.isSupported()); }
-  function pick(url) { return hls() && (soft || !can() || other[url] === 'second' || load('player') === 'second' && other[url] !== 'first'); }
-  function swap(s, to) { if ((swaps[s.url] || 0) >= 2 || (to === 'second' ? s.second || !hls() : !s.second || soft || !can())) return false; swaps[s.url] = (swaps[s.url] || 0) + 1; other[s.url] = to; start(s.url); return true; }
+  function far_(url) { return Object.keys(far[host(url)] || {}).length > 1; }
+  function pick(url) { return hls() && (!can() || !(soft || other[url] === 'first' || far_(url))); }
+  function swap(s, to) { if (Date.now() - (swapped[s.url] || 0) < 60000 || soft || (to === 'second' ? s.second || !hls() : !s.second || !can())) return false; swapped[s.url] = Date.now(); if (to === 'first') other[s.url] = to; else { delete other[s.url]; delete far[host(s.url)]; } start(s.url); return true; }
   /* The provider answers a channel with a redirect to an address of its own for this viewer, the ticket. Both players get the same one, so changing players is not a second viewer.
-     A page can't see where the browser's own player ended up, so the ticket is asked for first. Providers that don't work that way are remembered and left alone. */
+     Only hls.js can tell where it ended up, so a channel that starts in the browser's own player has no ticket. */
   var ticks = {}, KEEP = 60000; // by channel: { to, at }. A provider counts a channel for about 70 s after it was left. Going back to it sooner uses the same ticket.
   function got(url) { var t = ticks[url]; if (t && Date.now() - t.at >= KEEP) { delete ticks[url]; t = null; } return t; }
   function host(u) { return (/^https?:\/\/[^/]+/i.exec(u) || [''])[0]; }
-  function none(u) { save('noticket', host(u)); }
   function keep(url, to) { if (to && to !== url && /^https?:/i.test(to)) ticks[url] = { to: to, at: Date.now() }; }
   function ticket(s, then) {
-    var had = got(s.url); if (had) { s.tick = s.old = true; then(had.to); return; }
-    if (s.second || !hls() || !/\/live\/.*\.m3u8/i.test(s.url) || load('noticket') === host(s.url)) { then(s.url); return; }
-    if (vid.paused) { var p = vid.play(); if (p) p.catch(function () { }); } // still within the touch, so the sound may start later
-    var stop = new AbortController(), done = false, t = setTimeout(function () { end(''); }, 3000);
-    function end(to) { if (done) return; done = true; clearTimeout(t); stop.abort(); if (S !== s) return; if (to) keep(s.url, to); var t = got(s.url); s.tick = !!t; then(t ? t.to : s.url); }
-    real(s.url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: stop.signal }).then(function (r) { if (r.ok && r.url === s.url) none(s.url); end(r.ok && r.url !== s.url ? r.url : ''); }, function () { if (!done) none(s.url); end(''); });
+    var had = got(s.url); if (had) { s.tick = true; then(had.to); return; }
+    then(s.url);
   }
   /* A ticket that is no longer good: once more from the provider's own address */
-  function stale(s) { if (S !== s || !s.tick) return false; if (!s.began && !s.second && !s.old) none(s.url); delete ticks[s.url]; start(s.url); return true; }
+  function stale(s) { if (S !== s || !s.tick) return false; delete ticks[s.url]; start(s.url); return true; }
   function start(url) {
-    kill(); var s = S = { url: url, t0: Date.now(), state: 0, want: true, last: -1, still: 0, frames: 0, fps: 0, gaps: [], seen: 0, second: pick(url), fixed: soft || other[url] === 'second' }; state(s, 2);
-    if (soft && !s.second) { setTimeout(function () { fail(s, 4005, 0, 'no second player'); }, 50); return; }
+    kill(); var s = S = { url: url, t0: Date.now(), state: 0, want: true, last: -1, still: 0, frames: 0, fps: 0, gaps: [], seen: 0, second: pick(url) }; state(s, 2);
+    if (soft && !hls()) { setTimeout(function () { fail(s, 4005, 0, 'no second player'); }, 50); return; }
     ticket(s, function (to) { open_(s, to); });
   }
   function open_(s, url) {
@@ -2801,7 +2798,7 @@ var N = (function () {
       vid.disableRemotePlayback = true; var h = s.h = new Hls({ maxBufferLength: 30, backBufferLength: 60, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4 });
       h.on(Hls.Events.MANIFEST_LOADED, function (e, d) { if (S === s && !s.tick) keep(s.url, d.url); });
       h.on(Hls.Events.BUFFER_CODECS, function (e, d) { s.codecs = d; });
-      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (d.type === 'networkError' && stale(s)) return; if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400) && swap(s, 'first')) return; fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
+      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (d.type === 'networkError' && stale(s)) return; if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400)) { if (d.type === 'networkError' && !s.began && d.details === 'manifestLoadError' && navigator.onLine !== false) { var o = host(s.url); (far[o] = far[o] || {})[s.url] = 1; } if (swap(s, 'first')) return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
       h.loadSource(url); h.attachMedia(vid);
     } else { vid.disableRemotePlayback = false; vid.src = url; }
     if (s.want) play(s); count(s); s.t = setInterval(function () { beat(s); }, 100);
@@ -2822,7 +2819,10 @@ var N = (function () {
     if (!s.want) { if (s.shown) state(s, 3); return; } if (vid.paused && !vid.ended && s.shown && !full && !q('unmute')) { if (now - (s.nudge || 0) > 1500) { s.nudge = now; play(s); } }
     var going = s.moved && now - s.moved < 700, pic = vid.videoWidth > 0; if (going && !pic && !s.second && now - s.began > 6000 && swap(s, 'second')) return;
     if (!s.second && s.began && !vid.ended && now - s.moved > STUCK && s.moved - s.began < EARLY && swap(s, 'second')) return;
-    if (s.fixed && pic && going && now - s.began > 10000 && !saved_[s.url]) { saved_[s.url] = 1; swaps[s.url] = 0; if (Object.keys(saved_).length > 1) save('player', 'second'); } if (going && (pic || now - s.began > 6000)) { if (!s.shown) { s.shown = true; s.took = now - s.t0; shown(); } state(s, 3); } else if (!going && s.shown && now - (s.moved || 0) > 1200) state(s, 2);
+    /* hls.js gives sound and no picture, or has video saved up and its clock stands still: the backup */
+    if (s.second && going && !pic && now - s.began > 6000 && swap(s, 'first')) return;
+    if (s.second && !going && !vid.ended && !full && !q('unmute') && ahead() > 3) { if (!s.stood) s.stood = now; if (now - s.stood > FROZEN && swap(s, 'first')) return; } else s.stood = 0;
+    if (going && (pic || now - s.began > 6000)) { if (!s.shown) { s.shown = true; s.took = now - s.t0; shown(); } state(s, 3); } else if (!going && s.shown && now - (s.moved || 0) > 1200) state(s, 2);
   }
   /* The frame rate, from the times of the frames shown */
   function count(s) { if (!vid.requestVideoFrameCallback) return; vid.requestVideoFrameCallback(function f(now, m) { if (S !== s) return; if (s.pt != null) { var d = m.mediaTime - s.pt, k = m.presentedFrames - s.pf; if (d > 0 && k > 0 && d / k < 0.2) s.gaps.push(d / k); if (s.gaps.length >= 50) { var g = s.gaps.sort(function (a, b) { return a - b; }); s.fps = Math.round(1 / g[25]); return; } } s.pt = m.mediaTime; s.pf = m.presentedFrames; vid.requestVideoFrameCallback(f); }); }
@@ -2917,7 +2917,7 @@ var N = (function () {
     box: function (l, t, w, h) { box = [l, t, w, h]; put_(); }, tracks: tracks, track: track,
     status: function () { var s = S; if (!s) return '{}'; return JSON.stringify({ state: s.state, playing: s.want, pos: Math.round(vid.currentTime * 1000), dur: 0, ahead: Math.round(ahead() * 1000), w: vid.videoWidth, h: vid.videoHeight, fps: s.fps, video: vid.videoWidth > 0, frames: s.shown ? s.frames : 0 }); },
     format: function () { var c = S && S.codecs && (S.codecs.video || S.codecs.audiovideo), t = c && c.codec || ''; return JSON.stringify({ name: /^(hvc|hev)/.test(t) ? 'HEVC (H.265)' : /^avc/.test(t) ? 'H.264' : t, h: vid.videoHeight, w: vid.videoWidth }); },
-    fixed: function () { return !!(S && S.second && can()); },
+    fixed: function () { return !!(S && !S.second && hls()); },
     facts: function () { var x = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : {}, f = JSON.parse(this.format()); return JSON.stringify({ device: 'Web ' + VERSION + ', ' + (IOS ? 'iPhone or iPad' : DROID ? 'Android' : 'computer'), screen: innerWidth + 'x' + innerHeight, box: vid.clientWidth + 'x' + vid.clientHeight, video: (f.name ? f.name + ' ' : '') + vid.videoWidth + 'x' + vid.videoHeight, videoBy: S && S.second ? 'the second player' : 'the browser', sound: S && S.took ? 'started in ' + (S.took / 1000).toFixed(1) + ' s' : 'not started', soundBy: 'the browser', shown: x.totalVideoFrames || 0, late: x.droppedVideoFrames || 0, skipped: 0, fed: 0, pos: vid.currentTime * 1000, ahead: ahead() * 1000 }); }
   };
 })();
