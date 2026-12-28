@@ -2696,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.12', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.13', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2769,7 +2769,7 @@ var N = (function () {
   // -------------------------------------------------------------- Player: the browser's own, and hls.js when that one can't
   var vid = q('vid'), frame = q('screen'), S = null, soft = false, mode = 0, then = 0, pending = false, box = null, full = false, blessed = false;
   function can() { return vid.canPlayType('application/vnd.apple.mpegurl') || vid.canPlayType('application/x-mpegURL'); }
-  function kill() { var s = S; S = null; if (!s) return; clearInterval(s.t); if (s.h) try { s.h.destroy(); } catch (e) { } quietly(); own = Date.now(); vid.pause(); vid.removeAttribute('src'); vid.load(); }
+  function kill() { var s = S; S = null; if (!s) return; clearInterval(s.t); if (s.h) try { s.h.destroy(); } catch (e) { } quietly(); vid.pause(); vid.removeAttribute('src'); vid.load(); }
   function quietly() { var b = q('unmute'); if (b) b.remove(); vid.muted = false; }
   function fail(s, code, http, why) { if (S !== s || s.over) return; s.over = true; note('error ' + code + (http ? ' ' + http : '')); if (!s.second) delete other[s.url]; say('player', { error: code, http: http || 0, why: why }); }
   function state(s, n) { if (S !== s || s.state === n || s.over) return; if (n === 3) note('plays'); else if (n === 2 && s.state === 3 && s.want) note('stops, ' + how()); s.state = n; say('player', { state: n }); }
@@ -2784,8 +2784,10 @@ var N = (function () {
   /* What happened since Vaja was opened, for Stream Details: seconds and a word. A channel that can't get going on John's iPhone only does that right after opening. */
   var born = Date.now(), notes = [];
   function note(t) { notes.push(Math.round((Date.now() - born) / 1000) + ' ' + t); if (notes.length > 40) notes.splice(12, 1); } // the first ones matter most
-  function how() { return 'ahead ' + Math.round(ahead()) + (vid.paused ? ' paused' : '') + ' r' + vid.readyState + ' ' + heard_(); }
-  function heard_() { try { return 'sound ' + (navigator.audioSession.state || '?'); } catch (e) { return ''; } }
+  function how() { return 'ahead ' + Math.round(ahead()) + (vid.paused ? ' paused' : '') + ' r' + vid.readyState; }
+  /* The same player again in a second, twice at most. It says nothing about the player. */
+  var early = {};
+  function soon(s) { var x = early[s.url]; if (!x || Date.now() - x.at > 60000) x = early[s.url] = { n: 0 }; x.at = Date.now(); if (++x.n > 2) return false; setTimeout(function () { if (S === s && s.want) start(s.url); }, 1000); return true; }
   function start(url) {
     kill(); var s = S = { url: url, t0: Date.now(), state: 0, want: true, last: -1, still: 0, frames: 0, fps: 0, gaps: [], seen: 0, second: pick(url) }; state(s, 2);
     if (soft && !hls()) { setTimeout(function () { fail(s, 4005, 0, 'no second player'); }, 50); return; }
@@ -2793,7 +2795,8 @@ var N = (function () {
     if (s.second) {
       vid.disableRemotePlayback = true; var h = s.h = new Hls({ maxBufferLength: 30, backBufferLength: 60, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4 });
       h.on(Hls.Events.BUFFER_CODECS, function (e, d) { s.codecs = d; });
-      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (S === s) note(d.details + (c ? ' ' + c : '')); if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400)) { if (d.type === 'networkError' && !s.began && d.details === 'manifestLoadError' && navigator.onLine !== false) { var o = host(s.url); (far[o] = far[o] || {})[s.url] = 1; } if (swap(s, 'first', d.details)) return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
+      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (S === s) note(d.details + (c ? ' ' + c : ''));
+        if (S === s && d.details === 'manifestParsingError' && soon(s)) return; /* an answer, but no channel in it: the provider isn't ready yet */ if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400)) { if (d.type === 'networkError' && !s.began && d.details === 'manifestLoadError' && navigator.onLine !== false) { var o = host(s.url); (far[o] = far[o] || {})[s.url] = 1; } if (swap(s, 'first', d.details)) return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
       h.loadSource(url); h.attachMedia(vid);
     } else { vid.disableRemotePlayback = false; vid.src = url; }
     if (s.want) play(s); count(s); s.t = setInterval(function () { beat(s); }, 100);
@@ -2804,30 +2807,18 @@ var N = (function () {
       if (S === s && e && e.name !== 'AbortError') note(e.name); if (S !== s || !s.want || !e || e.name !== 'NotAllowedError') return; vid.muted = true; var r = vid.play(); if (r) r.then(function () { if (S === s) sound(); }, function () { if (S === s) sound(true); });
     });
   }
-  function sound(stopped) { if (q('unmute')) return; var b = document.createElement('div'); b.id = 'unmute'; b.setAttribute('role', 'button'); b.textContent = stopped ? 'Tap to Play' : 'Tap for Sound'; ['touchstart', 'touchend', 'click'].forEach(function (n) { b.addEventListener(n, function (e) { e.stopPropagation(); if (n === 'touchstart') return; if (e.cancelable) e.preventDefault(); quietly(); if (S && S.want) { S.heard = Date.now(); session(); wake(); note('tap for sound'); } if (S && S.want) vid.play().catch(function () { }); }); }); document.body.appendChild(b); }
+  function sound(stopped) { if (q('unmute')) return; var b = document.createElement('div'); b.id = 'unmute'; b.setAttribute('role', 'button'); b.textContent = stopped ? 'Tap to Play' : 'Tap for Sound'; ['touchstart', 'touchend', 'click'].forEach(function (n) { b.addEventListener(n, function (e) { e.stopPropagation(); if (n === 'touchstart') return; if (e.cancelable) e.preventDefault(); quietly(); if (S && S.want) vid.play().catch(function () { }); }); }); document.body.appendChild(b); }
   vid.addEventListener('error', function () { var s = S; if (!s || s.h || !vid.error || !vid.getAttribute('src')) return; var c = vid.error.code; fail(s, c === 2 ? 2001 : 4000 + c, 0, 'browser ' + c + (vid.error.message ? ' ' + vid.error.message.slice(0, 80) : '')); });
   vid.addEventListener('ended', function () { if (S) state(S, 4); });
   vid.addEventListener('seeking', function () { if (S) S.last = vid.currentTime; }); // a push forward isn't playing
-  /* An iPhone (iOS 27) can say it is ready, has video saved up and isn't paused, and still stand still, in both players (hls.js issue 8177). Or it pauses the video by itself, and play() says nothing. Both on John's right after opening Vaja.
-     Then nothing is opened again: the iPhone gets a kick where it is, each time a stronger one. True: busy with that. */
-  var KICKS = ['session', 'mute', 'sound'], ctx = null, own = 0; // session: gives the sound back to the iPhone and asks for it again
-  function hold_() { own = Date.now(); vid.pause(); }
-  function session() { try { navigator.audioSession.type = 'auto'; navigator.audioSession.type = 'playback'; } catch (e) { } }
-  vid.addEventListener('pause', function () { if (S && S.want && Date.now() - own > 300 && !vid.ended && !document.hidden && !full) note('iPhone paused it, ' + heard_()); });
-  /* A touch is the strongest way to start a video. Any touch will do while it stands still. */
-  document.addEventListener('touchend', function () { var s = S; if (!s || !s.want || !s.stood || full || q('unmute') || Date.now() - s.stood < 1200) return; note('touch'); session(); wake(); play(s); }, true);
-  function wake() { try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); var b = ctx.createBufferSource(); b.buffer = ctx.createBuffer(1, 4410, 44100); b.connect(ctx.destination); if (ctx.state !== 'running') ctx.resume().catch(function () { }); b.start(0); } catch (e) { } } // silence, so the sound of the iPhone is on
+  /* An iPhone can have video saved up and still stand still, or pause it by itself, in both players. On iOS 26.0 and 26.1 after a fresh start of a Home Screen app (WebKit bug 300115):
+     only leaving Vaja for a few seconds helps, or a newer iOS. On iOS 27 in hls.js (its issue 8177): pause and play helps. So that first, and if it stands still again, a message. True: busy with that. */
   function kick(s, now, going) {
-    if (going) {
-      s.stood = 0; if (s.hush && now - s.hush > 3000) { s.hush = 0; s.heard = now; wake(); vid.muted = false; note('sound back on'); }
-      if (s.k && !s.fine && now - s.kAt > 8000) { s.fine = true; note('runs since ' + KICKS[s.k - 1]); } if (s.k && now - s.kAt > 20000) s.k = 0; return false;
-    }
+    if (going) { s.stood = 0; if (s.k && now - s.kAt > 20000) s.k = s.told = false; return false; }
     if (vid.ended || full || vid.readyState < 3 || ahead() < 1 || q('unmute')) { s.stood = 0; return false; }
-    if (!s.stood) s.stood = now; if (now - s.stood < 1200 || now - (s.kAt || 0) < 1800) return true;
-    if (s.heard && now - s.heard < 6000) { s.heard = 0; s.kAt = now; note('sound stops it'); vid.muted = true; play(s); sound(); return true; }
-    if ((s.k || 0) >= KICKS.length) return false; var k = KICKS[s.k || 0]; s.k = (s.k || 0) + 1; s.kAt = now; s.fine = false; note('kick: ' + k);
-    hold_(); if (k === 'mute') { vid.muted = true; s.hush = now; } else { vid.muted = false; s.hush = 0; session(); if (k === 'sound') wake(); }
-    play(s); return true;
+    if (!s.stood) s.stood = now; if (now - s.stood < 1200 || now - (s.kAt || 0) < 2500) return true;
+    if (!s.k) { s.k = true; s.kAt = now; note('pause and play'); vid.pause(); play(s); return true; }
+    if (!IOS) return false; if (!s.told) { s.told = true; note('says to leave'); say('player', { held: /iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad' }); } return true;
   }
   /* Moving time means it plays. Some browsers say nothing else about a live stream. */
   function beat(s) {
@@ -5137,7 +5128,7 @@ var Player = (function () {
     function count() { var l = login(); if (l) check(l).then(function (i) { uses = i.told ? 'Connections in use: ' + i.on + (i.max ? ' of ' + i.max : '') : ''; }, function () { }); }
     function draw() {
       var f = {}; try { f = JSON.parse(N.facts()); } catch (e) { } function rate(k) { return last ? f[k] - last[k] : 0; }
-      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'Sound: ' + f.sound, 'Played by: ' + f.videoBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', uses, 'Fix in use: ' + (cure || N.fixed() ? 'Yes' : 'No'), 'Since opening: ' + N.log(), problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
+      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'Sound: ' + f.sound, 'Played by: ' + f.videoBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', uses, 'Fix in use: ' + (cure || N.fixed() ? 'Yes' : 'No'), problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
     }
     draw(); t = setInterval(draw, 1000); count(); ct = setInterval(count, 15000);
   }
@@ -5168,7 +5159,7 @@ var Player = (function () {
   P.fresh = function () { flip = turn = false; cured = 0; softFor = {}; tooMuch = Infinity; wins = {}; opens = {}; };
   P.event = function (e) {
     if (waits) return;
-    if (!P.on) return; if (e.turned) { forced = false; return; } if (e.now) { behind = !!held; if ($('play').className === 'show') paint(); return; } if (e.error) problem = (e.why || 'error ' + e.error) + (e.http ? ', web ' + e.http : ''); if (e.nopicture || (e.error >= 4000 && e.error < 5000)) { trouble(); return; }
+    if (!P.on) return; if (e.held) { var held_ = 'Your ' + e.held + ' is holding the video. Go to your Home Screen for a few seconds, then come back.\n\nUpdating your ' + e.held + ' should fix this.'; if (P.mini) toast(held_, 9000); else { msg(held_); readBy = Date.now() + 1500; } return; } if (e.turned) { forced = false; return; } if (e.now) { behind = !!held; if ($('play').className === 'show') paint(); return; } if (e.error) problem = (e.why || 'error ' + e.error) + (e.http ? ', web ' + e.http : ''); if (e.nopicture || (e.error >= 4000 && e.error < 5000)) { trouble(); return; }
     if (e.error) { if (mode === 'vod' && e.http === 404) { N.stop(); msg(why(e) + ' Press ' + (PC ? 'Esc' : 'Back') + ' to leave.'); return; } again(why(e), e); return; }
     if (e.state === 4) { if (mode === 'live') again('The stream ended.', {}); else { if (v.hist) { var s = st(); v.hist.pos = v.hist.dur = Math.round(s.dur || v.hist.dur || 1); v.hist.done = true; remember(v.hist); } begun = false; if (v.next) { var n = v.next; toast('Next episode'); n(); } else close(); } }
     if (e.state === 3) { idle(false); $('hole').className = 'live'; calm(); if ($('play').className === 'show') paint(); }
