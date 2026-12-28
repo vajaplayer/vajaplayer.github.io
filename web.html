@@ -144,7 +144,6 @@ body.playing #play{display:block}
 .touch #play .msg{top:40%}
 .touch #play .bar{padding:4rem 2.4rem .8rem}
 @media (orientation:landscape){
-  .touch .cols.live{grid-template-columns:12rem minmax(0,1fr) 17.8rem}.touch .cols.vod{grid-template-columns:12rem minmax(0,1fr)}
   .touch #main{left:.7rem;right:.7rem;top:1rem;bottom:.3rem;grid-template-columns:5.3rem 1fr;grid-column-gap:.5rem}
 }
 @media (orientation:portrait){
@@ -203,8 +202,8 @@ body.mini{background:transparent}body.mini #hole{display:flex}body.mini:not(.idl
 .later{display:flex;margin-top:calc(.45*var(--r));font-size:calc(.95*var(--r));line-height:1.3}.later span{flex:none;width:calc(4.7*var(--r));color:var(--dim)}.later div{min-width:0;word-break:break-word}
 .info .soon{margin-top:calc(.6*var(--r))}
 .gear{margin:0 -.7rem 0 .3rem}.gear svg{stroke-width:1.9;width:1.22rem;height:1.22rem}.zap svg{width:1.7rem;height:1.7rem}
-/* Long phones: the extra width goes to the TV and the lists, not to bigger text */
-@media (orientation:landscape) and (min-aspect-ratio:2/1){
+/* The extra width goes to the TV and the lists, not to bigger text. The same on every screen: the shades behind the columns count on it. */
+@media (orientation:landscape){
   html{font-size:calc(100vw/64.5)}
   .touch .cols.live{grid-template-columns:13.7rem minmax(0,1fr) 19.5rem}.touch .cols.vod{grid-template-columns:13.7rem minmax(0,1fr)}.touch .tv{height:10.97rem}
 }
@@ -2697,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.4', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.5', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
