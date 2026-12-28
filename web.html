@@ -370,6 +370,8 @@ body:not(.touch) .film .track .ar::before{width:2.05rem}body:not(.touch) #play .
 .full{position:relative;margin:calc(.35*var(--r)) 0 calc(.2*var(--r));color:var(--dim);font-size:calc(.9*var(--r))}.ft{line-height:1.36em;overflow:hidden}
 .full.rest .ft{-webkit-mask:linear-gradient(#000,#000) top/100% calc(100% - 1.36em) no-repeat,linear-gradient(90deg,#000 calc(100% - 7em),transparent calc(100% - 4em)) bottom/100% 1.36em no-repeat}.full .im{position:absolute;right:0;bottom:calc(.02*var(--r));margin:0}
 .touch .full .im::after{top:-1rem;bottom:-.6rem}
+/* A triangle has its weight at the flat side, so by its edges it looks too far left */
+#play [aria-label=Play] path{transform:translateX(1.5px)}
 /* What a web page needs on top of the phone layout */
 html{background:#000;-webkit-text-size-adjust:100%;height:100%}
 body{position:fixed;inset:0;width:100%;height:100%;cursor:auto;overscroll-behavior:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -2694,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.1', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2862,7 +2864,8 @@ var N = (function () {
   function newest() {
     if (Date.now() - asked < 60000) return; asked = Date.now();
     real(location.pathname, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
-      var m = /VERSION = '(\d+)\.(\d+)'/.exec(t), v = VERSION.split('.'), had = ''; if (!m || !(+m[1] > +v[0] || +m[1] === +v[0] && +m[2] > +v[1])) return; m = m[1] + '.' + m[2];
+      /* Copies up to 1.6 only read two numbers. This line is for them, so never remove or change it: VERSION = '1.7' */
+      var m = /VERSION = '(\d+)\.(\d+)\.(\d+)'/.exec(t), v = VERSION.split('.'), had = ''; if (!m) return; m = m.slice(1, 4); var d = +m[0] - +v[0] || +m[1] - +v[1] || +m[2] - +v[2]; if (!(d > 0)) return; m = m.join('.');
       try { had = sessionStorage.getItem('vaja-new'); } catch (e) { return; } if (had === m) return; // once is enough: never round and round
       (function go() { clearTimeout(waitT); if (S || q('ask') || document.hidden || (window.stack && stack.length > 1)) { waitT = setTimeout(go, 1500); return; } try { sessionStorage.setItem('vaja-new', m); } catch (e) { return; } location.reload(); })();
     }).catch(function () { });
