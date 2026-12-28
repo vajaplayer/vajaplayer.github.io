@@ -83,7 +83,7 @@ body.playing #main,body.playing #page{display:none}
 .wipe{position:absolute;top:0;right:0;width:calc(3*var(--r));height:calc(3*var(--r));border-radius:calc(.4*var(--r));color:var(--dim)}
 .wipe::before,.wipe::after{content:'';position:absolute;left:50%;top:50%;width:calc(1.25*var(--r));height:calc(.15*var(--r));margin:calc(-.075*var(--r)) 0 0 calc(-.625*var(--r));border-radius:calc(.1*var(--r));background:currentColor;transform:rotate(45deg)}.wipe::after{transform:rotate(-45deg)}
 .wipe.f{background:var(--on);color:var(--ink)}.touch .wipe.f{background:transparent;color:var(--dim)}.field.f+.wipe{color:var(--ink)}.touch .field.f+.wipe{color:var(--dim)}
-.searchlist{position:absolute;top:calc(3.9*var(--r));left:0;right:0;bottom:0}.seeking .empty{top:calc(4.4*var(--r))}.searchlist .empty{display:none!important}
+.searchlist{position:absolute;height:auto;top:calc(3.9*var(--r));left:0;right:0;bottom:0}.seeking .empty{top:calc(4.4*var(--r))}.searchlist .empty{display:none!important}
 /* Search: the box and its three tabs share one line on a wide screen */
 .seek{position:absolute;left:0;top:0;width:calc(24*var(--r));height:calc(3*var(--r))}.tabs{position:absolute;left:calc(25.2*var(--r));top:0;height:calc(3*var(--r));display:flex;align-items:center}
 .tab{height:calc(2.4*var(--r));line-height:calc(2.4*var(--r));padding:0 calc(1.1*var(--r));margin-right:calc(.5*var(--r));border-radius:calc(1.2*var(--r));color:var(--dim);font-weight:500;white-space:nowrap}.tab .num{margin-left:calc(.5*var(--r));font-size:calc(.85*var(--r));font-weight:400;opacity:.85}
@@ -2696,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.14', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.15', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -4385,7 +4385,9 @@ function Search(root) {
   wipe.setAttribute('role', 'button'); wipe.setAttribute('aria-label', 'Clear the Search'); tap(wipe, clear); tap(field, function () { zone = 'q'; Main.zone = 'pane'; Main.paint(); send('ok'); });
   var KEYS = [['series', 'Series'], ['movie', 'Movies'], ['live', 'Channels']], tab = {}; KEYS.forEach(function (k) { var e = tab[k[0]] = el('div', 'tab'); e.appendChild(el('span', '', k[1])); e.appendChild(el('span', 'num')); tabs.appendChild(e); tap(e, function () { if (count(k[0])) { searchKind = k[0]; zone = 'l'; Main.zone = 'pane'; open(k[0]); Main.paint(); } }); });
   function into() { zone = 'l'; Main.zone = 'pane'; Main.paint(); }
-  var posters = new List(ph, { h: function (w) { return Math.max(4, (w - 0.7) * 1.5 + 3.3); }, cols: function () { return tall() ? 3 : 7; }, peek: true, title: function (x) { return x.row[1] + ' - 8.8'; }, zone: into,
+  /* Without fingers whole rows are shown, and two of them always fit: in a wide window with more posters in a row. 3.9 is where the list starts (style.css), 4.25 is what comes under a poster with three lines. */
+  function across() { if (tall()) return 3; if (touch) return 7; var u = unit(), wide = root.clientWidth / u, room = root.clientHeight / u - 3.9, c = 7; while (c < 10 && 2 * ((wide / c - 0.7) * 1.5 + 4.25) > room + 0.05) c++; return c; }
+  var posters = new List(ph, { h: function (w) { return Math.max(4, (w - 0.7) * 1.5 + (touch ? 3.3 : 3.15)); }, cols: across, peek: true, title: function (x) { return x.row[1] + ' - 8.8'; }, zone: into,
     make: function () { var e = el('div', 'poster'), i = el('div', 'img'); i.appendChild(document.createTextNode('')); i.appendChild(el('div', 'star', '\u2605')); e.appendChild(i); e.appendChild(el('div', 'cap')); return e; },
     fill: function (e, x) { var shut = Kids.state(x.kind, x.row); picture(e.children[0], shut ? '' : x.row[3], shut ? '' : x.row[1]); lockOn(e.children[0], shut); e.children[0].style.height = (posters.w - 0.7 * unit()) * 1.5 + 'px'; var end = tail(x.kind, x.row), k = x.row[1] + '|' + end + '|' + posters.w + fonts; if (e._c !== k) { e._c = k; e.children[1].textContent = fitTitle(x.row[1], end, titleRoom(posters.w)); } e.children[0].children[0].style.display = stars.has(x.row) ? '' : 'none'; } });
   /* Channels as tiles the size of the posters: the logo, the whole name (a PPV event can take several lines), then what is on now */
