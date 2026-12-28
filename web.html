@@ -381,6 +381,7 @@ body.up #play .whole{display:none!important}.touch #play.show .zap.whole{right:c
 #ask{position:fixed;inset:0;z-index:20;background:rgba(6,6,6,.75);display:flex;align-items:flex-start;justify-content:center;padding-top:7vh}#ask form{width:min(520px,92vw);background:var(--panel);border-radius:14px;padding:18px}
 #ask label{display:block;font-size:19px;margin-bottom:12px}#ask input{width:100%;font:400 18px Barlow,sans-serif;color:var(--text);background:var(--bg);border:1px solid #626262;border-radius:8px;padding:12px;outline:0;-webkit-user-select:text;user-select:text;touch-action:auto}#ask input:focus{border-color:var(--on)}
 #ask div{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}#ask button{font:400 18px Barlow,sans-serif;border:0;border-radius:8px;padding:10px 24px;background:var(--on);color:var(--ink)}#ask .no{background:var(--up);color:var(--text)}
+#play .msg .pbtn{display:table;margin:1rem auto 0}
 #unmute{position:fixed;z-index:9;left:50%;bottom:16%;transform:translateX(-50%);padding:10px 20px;border-radius:22px;background:rgba(8,8,8,.85);color:var(--text);font-size:17px}
 .when{display:block;margin:.4rem 0 1rem;color:var(--dim)}.when select{display:block;width:100%;margin-top:6px;font:400 17px Barlow,sans-serif;color:var(--text);background:var(--bg);border:1px solid #626262;border-radius:8px;padding:11px;touch-action:auto}
 </style></head>
@@ -2696,7 +2697,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.3', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.4', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -3155,6 +3156,23 @@ var First = (function () {
   return { look: look_, noVlc: noVlc, done: close, file: file, cancelled: function () { tries++; if (b && tries > 1) { close(); show(); } } };
 })();
 
+/* Live TV here is HLS. A provider can say that it only has MPEG-TS, which a browser on an iPhone can't play: then channels open in VLC, like movies do. */
+var Ts = (function () {
+  var x = null; function all() { if (!x) { try { x = JSON.parse(N.load('ts') || '{}'); } catch (e) { } if (!x || typeof x !== 'object') x = {}; } return x; }
+  function key(l) { return l.server + '|' + l.user; }
+  return {
+    /* From the account: the types it may use. Nothing sent means it doesn't say, and HLS is tried as always. */
+    told: function (l, f) {
+      f = [].concat(f == null ? [] : f).join(' ').toLowerCase(); if (!f) return; var only = /\b(ts|mpegts|mpeg-ts)\b/.test(f) && !/m3u8|hls/.test(f), k = key(l); if (only === !!all()[k]) return;
+      if (only) x[k] = 1; else delete x[k]; N.save('ts', JSON.stringify(x));
+    },
+    only: function () { var l = login(); return !!l && !!all()[key(l)]; },
+    ask: function (l) { if (l) check(l).catch(function () { }); },
+    /* Not when the provider says no or is busy: VLC would hear the same */
+    helps: function (e) { return !(e && (e.http === 401 || e.http === 403 || e.http === 429 || e.http === 458 || e.http >= 500)); }
+  };
+})();
+
 ;'use strict';
 /* Vaja Player interface. The remote's buttons arrive through onKey(); video is drawn by the native player behind this page. */
 var $ = function (id) { return document.getElementById(id); };
@@ -3190,11 +3208,12 @@ function setTouch(on) { return; if (touch === on) return; touch = on; document.b
 var sizeT; window.addEventListener('resize', function () { clearTimeout(sizeT); sizeT = setTimeout(redraw, 60); });
 document.addEventListener('touchstart', function () { tapped = true; setTouch(true); }, { passive: true, capture: true });
 function tap(e, f, long) {
-  var t0; if (long) { e.addEventListener('touchstart', function () { clearTimeout(t0); t0 = setTimeout(function () { if (s) { s = null; long(); } }, 500); }, { passive: true }); ['touchend', 'touchcancel'].forEach(function (n) { e.addEventListener(n, function (x) { clearTimeout(t0); if (!s && x.cancelable) x.preventDefault(); }); }); e.addEventListener('touchmove', function (x) { var t = x.touches[0]; if (s && (Math.abs(t.clientX - s.x) > 14 || Math.abs(t.clientY - s.y) > 14)) clearTimeout(t0); }, { passive: true }); }
+  var t0, deaf = 0; // deaf: an iPhone can send a click after a long press, and that is no tap
+  if (long) { e.addEventListener('touchstart', function () { deaf = 0; clearTimeout(t0); t0 = setTimeout(function () { if (s) { s = null; deaf = Infinity; long(); } }, 500); }, { passive: true }); ['touchend', 'touchcancel'].forEach(function (n) { e.addEventListener(n, function (x) { clearTimeout(t0); if (deaf) deaf = Date.now() + 700; if (!s && x.cancelable) x.preventDefault(); }); }); e.addEventListener('touchmove', function (x) { var t = x.touches[0]; if (s && (Math.abs(t.clientX - s.x) > 14 || Math.abs(t.clientY - s.y) > 14)) clearTimeout(t0); }, { passive: true }); }
   var s = null; // Browsers can skip the click that follows a drag, so act when the finger lifts
   e.addEventListener('touchstart', function (x) { s = { x: x.touches[0].clientX, y: x.touches[0].clientY }; }, { passive: true });
   e.addEventListener('touchend', function (x) { var t = x.changedTouches[0], ok = s && Math.abs(t.clientX - s.x) < 14 && Math.abs(t.clientY - s.y) < 14; s = null; if (!ok) return; x.stopPropagation(); if (x.cancelable) x.preventDefault(); f(); });
-  e.addEventListener('click', function (x) { x.stopPropagation(); f(); }); return e;
+  e.addEventListener('click', function (x) { x.stopPropagation(); if (Date.now() < deaf) return; f(); }); return e;
 }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -3237,7 +3256,7 @@ function api(l, q) { return get('/api?u=' + encodeURIComponent(base(l) + (q ? '&
 function check(l) {
   return api(l).then(function (j) {
     var u = j && j.user_info; if (!u || String(u.auth) === '0') throw new Error('The provider refused this login. Check the username and password.');
-    var st = String(u.status || 'Active');
+    var st = String(u.status || 'Active'); Ts.told(l, u.allowed_output_formats);
     return { status: st, exp: Number(u.exp_date) || 0, max: Number(u.max_connections) || 0, on: Number(u.active_cons) || 0, told: u.active_cons != null && u.active_cons !== '' };
   });
 }
@@ -4412,7 +4431,7 @@ function upsert(l, f) {
   l.server = f.server; l.user = f.user; if (f.pass) l.pass = f.pass; l.name = f.name || niceName(f.server); save(); return l;
 }
 /* Switch login, then bring favorites across and say plainly how it went. */
-function connect(l) { First.look();
+function connect(l) { First.look(); Ts.ask(l);
   D.active = l.id; save(); gen++; C = fresh(); Epg.map = {}; Epg.now = {}; Epg.queue = []; var g = gen, p = catalog('live', true); Main.go('live', true); toast('Connecting to ' + l.name + '\u2026', 60000);
   p.then(function (rows) {
     if (g !== gen) return; if (!rows.length) { toast('Connected, but the provider sent no channels. Check the username and password.', 6000); return; } var f = D.favs.filter(function (x) { return x.kind === 'live'; }), n = f.filter(rowOf).length;
@@ -4843,10 +4862,10 @@ var Player = (function () {
     }
   }
   /* The slow message stays long enough to be read, also when the picture is back sooner */
-  var readBy = 0, readT; function calm() { clearTimeout(readT); var left = readBy - Date.now(); if (left > 0) readT = setTimeout(function () { if (P.on && readBy) msg(''); }, left); else msg(''); }
+  var readBy = 0, readT; function calm() { help = false; clearTimeout(readT); var left = readBy - Date.now(); if (left > 0) readT = setTimeout(function () { if (P.on && readBy) msg(''); }, left); else msg(''); }
   /* The small screen keeps the logo until there is a picture. Only a real message takes its place. */
   function idle(yes, loads) { document.body.classList.toggle('idle', yes); document.body.classList.toggle('loads', !!(yes && loads)); } // loads: says so above the logo right away
-  function msg(t) { if (t && t !== 'Loading\u2026') idle(false); clearTimeout(readT); readBy = 0; ui.msg.textContent = t || ''; ui.msg.className = 'msg' + (t ? ' on' : ''); $('hole').textContent = t || ''; }
+  function msg(t) { if (t && t !== 'Loading\u2026') idle(false); clearTimeout(readT); readBy = 0; ui.msg.textContent = t || ''; ui.msg.className = 'msg' + (t ? ' on' : ''); if (t && help && mode === 'live') ui.msg.appendChild(tap(el('div', 'pbtn sel', 'Open in VLC'), toVlc)); $('hole').textContent = t || ''; }
   function st() { try { var s = JSON.parse(N.status()); if (!s.video) s.w = s.h = s.fps = 0; return s; } catch (e) { return {}; } }
   function hideBar() { clearTimeout(hideT); until = 0; if (up) { aim(null); return; } $('play').className = ''; aim(null); }
   function show(ms) { $('play').className = 'show'; paint(); clearTimeout(hideT); if (ms) hideT = setTimeout(fade, spot ? Math.max(ms, 8000) : ms); }
@@ -4940,7 +4959,7 @@ var Player = (function () {
   P.hold = function () { if (!P.on || P.mini) return null; if (mode === 'live') { var l = list, r = row, g = group; return function () { P.live(l.filter(function (x) { return x === r || !Kids.state('live', x); }), r, g); }; } var x = v, at = wasPos || 0; return function () { x.pos = at; P.vod(x); }; };
   /* What is playing, as it is named in the lists */
   P.now = function () { if (!P.on) return null; if (mode === 'live') return { kind: 'live', name: row[1], row: row }; var h = v.hist; if (!h) return v.row ? { kind: 'live', name: v.row[1], row: v.row } : null; var k = h.kind === 'episode' ? 'series' : 'movie', f = h.show || h, r = C.link[k] && C.link[k].get(f); return { kind: k, name: r ? r[1] : f.name, row: r }; };
-  P.fits = function () { return D.settings.mini !== false && !tall() && !!(Main.view && Main.view.tv && Main.view.tv()); };
+  P.fits = function () { return !Ts.only() && D.settings.mini !== false && !tall() && !!(Main.view && Main.view.tv && Main.view.tv()); };
   P.place = function () {
     var h = $('hole'); if (P.on && !P.mini && ui) { frame(); paint(); } if (!P.mini) return; if (!P.fits()) { P.halt(); return; }
     var r = Main.view.tv().getBoundingClientRect(); if (!r.width) return; h.style.left = r.left + 'px'; h.style.top = r.top + 'px'; h.style.width = r.width + 'px'; h.style.height = r.height + 'px'; if (N.box) N.box(r.left / innerWidth, r.top / innerHeight, r.width / innerWidth, r.height / innerHeight);
@@ -4982,10 +5001,15 @@ var Player = (function () {
   function shrink() { if (held) pauseTv(true); aim(null); clearTimeout(hideT); $('play').className = ''; document.body.classList.remove('playing', 'up'); up = false; normal(); picked = 0; small(true); var r = row; drop(screen); Main.view.follow(r); P.place(); }
   function close() { if (mode === 'live' && P.fits()) { shrink(); return; } end(); }
   function end() { Pass.gone(); waits = null; idle(false); normal(); if (up && N.box) N.box(0, 0, 1, 1); up = false; document.body.classList.remove('up'); savePos(); P.on = false; clearInterval(timer); [hideT, zapT, retryT, seekT, clearT].forEach(clearTimeout); leave(); document.body.classList.remove('playing'); $('play').textContent = ''; picked = 0; aspect = 0; if (N.aspect) N.aspect(0, 0); drop(screen); }
-  function liveUrl() { return streamUrl('live', row[0], 'm3u8'); var alt = (D.settings.format === 'ts') !== flip ? ['ts', 'm3u8'] : ['m3u8', 'ts']; return streamUrl('live', row[0], alt[tries % 2 === 1 ? 1 : 0]); }
+  /* Live TV comes in two types. Every device starts with ts and learns when the other one is what works here (swap). Once it has learned, it stays with that:
+     turn is the other type for this one channel after an error, flip after a frozen picture. */
+  var turn = false, turns = 0, same = 0, weak = false, drops = [];
+  function sure() { return D.settings.format !== 'ts' || !!D.settings.sure; }
+  function liveUrl() { return streamUrl('live', row[0], 'm3u8'); return streamUrl('live', row[0], ((D.settings.format === 'ts') !== flip) !== turn ? 'ts' : 'm3u8'); }
+  var help = false; function toVlc() { var u = streamUrl('live', row[0], 'ts'); if (Pass.shut()) { setTimeout(Pass.stops, 0); return; } if (P.mini) P.halt(); else end(); N.external(u); }
   function startLive(delay) {
-    if (waits) return; held = 0; behind = lost = false;
-    fromScratch(); $('hole').className = ''; idle(true, true); clearTimeout(zapT); clearTimeout(retryT); tries = 0; opening = true; stall = steady = 0; flowing = false; msg('');
+    if (waits) return; help = false; if (Ts.only()) { var past = histOf('live', row) || entry('live', row); C.link.live.set(past, row); remember(past); toVlc(); return; } held = 0; behind = lost = false;
+    fromScratch(); $('hole').className = ''; idle(true, true); clearTimeout(zapT); clearTimeout(retryT); tries = 0; turn = weak = false; turns = same = 0; drops = []; if (sure()) flip = false; opening = true; stall = steady = 0; flowing = false; msg('');
     hold(); show(5000); zapT = setTimeout(function () { shape(2); go(liveUrl(), 0, true); var h = histOf('live', row); if (!h) { h = entry('live', row); C.link.live.set(h, row); } remember(h); wantEpg([row], function () { if (P.on) paint(); }); }, delay || 0);
   }
   var problem = '';
@@ -5026,8 +5050,8 @@ var Player = (function () {
   function tick() {
     if (held && mode === 'live') { if ($('play').className === 'show') paint(); return; }
     var s = st(); keepsUp(s); if ($('play').className === 'show') paint(); if (until && s.state === 3 && s.frames) { if (!rolling) { rolling = true; until = Date.now() + 4000; } if (!seen && s.fps && s.h) seen = Date.now(); }
-    if (s.state === 3) { stall = 0; if (steady > 1) flowing = true; if (++steady === 3 && opening) opened(); if (steady > 10) tries = 0; if (ui.msg.textContent) calm(); begun = true; if (s.pos) wasPos = s.pos; if (s.dur) wasDur = s.dur; if (++beat % 15 === 0) savePos(); if (s.video && s.frames === 0 && s.playing) { if (++dark > 8) trouble(); } else dark = 0; }
-    else if (s.state === 2) { steady = 0; stall++; var slow = flowing && !P.mini; if (slow && stall === 1) { msg('This ' + (mode === 'live' ? 'channel' : 'video') + ' is coming in slow, so Vaja is working on making it play smoother.\n\nGive it a chance to work its magic\u2026'); readBy = Date.now() + 4000; } else if (!slow && stall === 3) msg('Loading\u2026'); if (stall > 25) { stall = 0; again('The stream stopped sending video.'); } }
+    if (s.state === 3) { stall = 0; if (steady > 1) flowing = true; if (++steady === 3 && opening) opened(); if (steady > 10) tries = same = 0; if (steady === 60 && !turn && !flip && !cure) wins = {}; if (ui.msg.textContent) calm(); begun = true; if (s.pos) wasPos = s.pos; if (s.dur) wasDur = s.dur; if (++beat % 15 === 0) savePos(); if (s.video && s.frames === 0 && s.playing) { if (++dark > 8) trouble(); } else dark = 0; }
+    else if (s.state === 2) { steady = 0; stall++; var slow = flowing && !P.mini; if (slow && stall === 1) { msg('This ' + (mode === 'live' ? 'channel' : 'video') + ' is coming in slow, so Vaja is working on making it play smoother.\n\nGive it a chance to work its magic\u2026'); readBy = Date.now() + 4000; } else if (!slow && stall === 3) msg('Loading\u2026'); if (stall > 25) { stall = 0; again('The stream stopped sending video.', {}); } }
   }
   function why(e) {
     if (e.http === 401 || e.http === 403 || e.http === 458 || e.http === 429) return 'The provider refused this stream. Another device may be using your connection.';
@@ -5046,23 +5070,23 @@ var Player = (function () {
   /* The picture can't be decoded. Try Android's software decoder once, then say what the file is and what can be done. */
   /* The sound plays but the picture has stopped. Try the likely remedies one at a time; what works once is used first from then on. */
   var CURES = ['none', 'other live stream type', 'new surface', 'sound straight to the TV', 'second player'], wins = {}, opens = {}, opening = false;
-  /* Two channels in a row that would not open until the other type was tried: start with that one from now on */
+  /* Two channels in a row that would not open until the other type was tried: start with that one from now on. When the server only said it was busy, it takes four. */
   function opened() {
-    opening = false; if (mode !== 'live' || !row || flip) return; if (tries === 0) opens = {}; if (tries !== 1) return;
-    opens[row[0]] = 1; if (Object.keys(opens).length > 1) { tries = 0; swap(); }
+    opening = false; if (mode !== 'live' || !row || flip) return; if (!turn) { opens = {}; return; } if (turns !== 1) return;
+    opens[row[0]] = weak ? 0.5 : 1; if (Object.keys(opens).reduce(function (n, k) { return n + opens[k]; }, 0) >= 2) { turn = false; swap(); }
   }
   function apply(n) { N.direct(n === 3); soft = n === 4; N.soft(soft); }
   function thaw() {
-    if (load_(st()) >= tooMuch) noSoft = true; if (cure >= CURES.length - (noSoft ? 2 : 1)) { if (noSoft) trouble(); return; } if (cure === 1) flip = !flip; cure++; if (cure === 1 && mode !== 'live') cure = 2; msg('The picture stopped. Trying a fix\u2026');
-    if (cure === 2 && mode !== 'live') { N.redraw(); return; } if (cure === 1) flip = !flip; else if (cure === 2) N.redraw(); if (cure > 2) apply(cure); lastFrames = 0; var pos = wasPos; clearTimeout(retryT);
+    if (load_(st()) >= tooMuch) noSoft = true; var o = mode !== 'live' ? [2, 3, 4] : sure() ? [2, 3, 1, 4] : [1, 2, 3, 4], was = cure; if (noSoft) o.pop(); var next = was === 4 ? 0 : o[o.indexOf(was) + 1]; if (!next) { if (noSoft) trouble(); return; } if (was === 1) flip = !flip; cure = next; msg('The picture stopped. Trying a fix\u2026');
+    if (cure === 2 && mode !== 'live') { N.redraw(); return; } if (cure === 1) { flip = !flip; if (was === 3) apply(0); } else if (cure === 2) N.redraw(); if (cure > 2) apply(cure); lastFrames = 0; var pos = wasPos; clearTimeout(retryT);
     retryT = setTimeout(function () { if (!P.on) return; if (mode === 'live') go(liveUrl(), 0, true); else go(v.url, pos || 0, false); }, cure === 2 ? 300 : 40);
   }
   /* The picture has kept moving. If the other stream type did it on two channels, make that the setting. */
   function thawed() {
-    if (cure && cure !== 4) { cured = cure; curedIn = mode; } if (!flip || mode !== 'live' || !row) return; wins[row[0]] = 1; if (Object.keys(wins).length < 2) return; swap();
+    if (cure && cure !== 4) { cured = cure; curedIn = mode; } if (!flip || turn || mode !== 'live' || !row) return; wins[row[0]] = 1; if (Object.keys(wins).length < 2) return; swap();
   }
   function swap() {
-    flip = false; wins = {}; opens = {}; D.settings.format = D.settings.format === 'ts' ? 'm3u8' : 'ts'; save(); toast('Switched live TV to a type that works better here', 6000);
+    flip = false; wins = {}; opens = {}; D.settings.format = D.settings.format === 'ts' ? 'm3u8' : 'ts'; D.settings.sure = true; save(); toast('Switched live TV to a type that works better here', 6000);
   }
   /* When the provider says it added this channel. Lists saved before 2.4 don't have it until the next update. */
   function addedOn(r) { if (r.length < 8) return 'Press Update first'; var t = Number(r[7]) || 0; if (!t) return 'Not sent'; var d = new Date(t > 1e11 ? t : t * 1000); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + clock(+d); }
@@ -5080,24 +5104,32 @@ var Player = (function () {
     if (held && mode === 'live') { lost = true; N.stop(); return; }
     dark = 0; steady = 0; clearTimeout(retryT);
     if (!soft && !noSoft) { soft = true; N.soft(true); msg('Trying another way to play this\u2026'); var pos = wasPos; retryT = setTimeout(function () { if (!P.on) return; if (mode === 'live') go(liveUrl(), 0, true); else go(v.url, pos || 0, false); }, 250); return; }
-    var k = kindOf(); if (mode === 'live') { again('This device cannot show this channel' + (k ? ' (' + k + ').' : '.')); return; }
+    var k = kindOf(); if (mode === 'live') { again('This device cannot show this channel' + (k ? ' (' + k + ').' : '.'), { error: 4000 }); return; }
     if (stuck) return; savePos(); N.stop(); msg(''); hideBar(); stuck = true; var u = v.url;
     Menu('This Video Won\u2019t Play Here', [
       { label: 'Play It in VLC', sub: PC ? 'Opens it in VLC media player.' : 'Shows the VLC setting to change.', act: function () { stuck = false; vlcSteps(u, function () { stuck = false; close(); }); if (!PC) setTimeout(function () { stuck = P.on; }, 30); } },
       { label: 'Try Again', act: function () { stuck = false; startVod(wasPos || 0); } }, { label: 'Go Back', act: function () { stuck = false; close(); } }
     ], k && /sound/.test(k) ? 'This device could not play its sound (' + k.replace(/ sound/, '') + ').' : k ? 'The video is ' + k + ', and this device could not show it.' : 'This device could not show the video. The file may be damaged.');
   }
-  function again(reason) {
-    if (held && mode === 'live') { lost = true; N.stop(); return; } // paused so long that the provider hung up: Play starts it again
-    tries++; steady = 0; clearTimeout(retryT); if (tries > 6) { N.stop(); msg(reason + T(' Press OK to try again.', ' Tap to try again.')); return; }
-    if (tries > 1) msg(reason + ' Trying again\u2026'); var pos = wasPos; retryT = setTimeout(function () { if (!P.on) return; if (mode === 'live') go(liveUrl(), 0, true); else go(v.url, pos, false); }, tries === 1 ? 200 : Math.min(8000, 1000 * Math.pow(2, tries - 2)));
+  /* How often the same type is tried again before the other one. A busy server, or a channel that was already playing, says nothing about the type. */
+  function patience(e) {
+    if (e.error >= 3000 || e.error === 2003) return 0; if (!opening) return 2; if (e.http >= 500 || e.http === 429 || e.http === 458) { weak = true; return 2; } return e.http === 401 || e.http === 403 ? 1 : 0;
   }
-  P.fresh = function () { flip = false; cured = 0; softFor = {}; tooMuch = Infinity; wins = {}; opens = {}; };
+  function again(reason, e) {
+    if (held && mode === 'live') { lost = true; N.stop(); return; } // paused so long that the provider hung up: Play starts it again
+    var other = false; tries++; help = mode === 'live' && tries > 1 && Ts.helps(e); steady = 0; clearTimeout(retryT); if (tries > 6) { N.stop(); msg(reason + T(' Press OK to try again.', ' Tap to try again.')); return; }
+    if (mode === 'live') {
+      if (!opening && tries === 1) { var t = Date.now(); drops = drops.filter(function (x) { return t - x < 3e5; }); drops.push(t); } // it keeps breaking off: then the other type is worth a try
+      if (drops.length > 2 || same >= patience(e || {})) { other = true; turn = !turn; turns++; same = 0; drops = []; } else same++;
+    } else other = tries === 1;
+    if (tries > 1) msg(reason + ' Trying again\u2026'); var pos = wasPos; retryT = setTimeout(function () { if (!P.on) return; if (mode === 'live') go(liveUrl(), 0, true); else go(v.url, pos, false); }, other && tries < 4 && (mode === 'vod' || turns === 1) ? 200 : Math.min(8000, 1000 * Math.pow(2, Math.max(0, tries - 2))));
+  }
+  P.fresh = function () { flip = turn = false; cured = 0; softFor = {}; tooMuch = Infinity; wins = {}; opens = {}; };
   P.event = function (e) {
     if (waits) return;
     if (!P.on) return; if (e.turned) { forced = false; return; } if (e.now) { behind = !!held; if ($('play').className === 'show') paint(); return; } if (e.error) problem = (e.why || 'error ' + e.error) + (e.http ? ', web ' + e.http : ''); if (e.nopicture || (e.error >= 4000 && e.error < 5000)) { trouble(); return; }
-    if (e.error) { if (mode === 'vod' && e.http === 404) { N.stop(); msg(why(e) + ' Press ' + (PC ? 'Esc' : 'Back') + ' to leave.'); return; } again(why(e)); return; }
-    if (e.state === 4) { if (mode === 'live') again('The stream ended.'); else { if (v.hist) { var s = st(); v.hist.pos = v.hist.dur = Math.round(s.dur || v.hist.dur || 1); v.hist.done = true; remember(v.hist); } begun = false; if (v.next) { var n = v.next; toast('Next episode'); n(); } else close(); } }
+    if (e.error) { if (mode === 'vod' && e.http === 404) { N.stop(); msg(why(e) + ' Press ' + (PC ? 'Esc' : 'Back') + ' to leave.'); return; } again(why(e), e); return; }
+    if (e.state === 4) { if (mode === 'live') again('The stream ended.', {}); else { if (v.hist) { var s = st(); v.hist.pos = v.hist.dur = Math.round(s.dur || v.hist.dur || 1); v.hist.done = true; remember(v.hist); } begun = false; if (v.next) { var n = v.next; toast('Next episode'); n(); } else close(); } }
     if (e.state === 3) { idle(false); $('hole').className = 'live'; calm(); if ($('play').className === 'show') paint(); }
   };
   P.live = function (l, r, g) { if (Pass.stops()) return; if (P.mini) { unmini(); leave(); } list = l; idx = Math.max(0, l.indexOf(r)); row = r; group = g || catName('live', r[2]); mode = 'live'; prev = null; open(); Pass.video(); startLive(); };
@@ -5156,7 +5188,7 @@ window.onNative = function (kind, x) {
   else if (kind === 'noweb') toast('This device has no web browser to open it in');
   else if (kind === 'setup') { if (Phone.on) Phone.on.ready(x); } else if (kind === 'leave') { Pass.leave(); Player.leave(); Kids.leave(); Stick.auto(); if (Phone.on) drop(Phone.on); } else if (kind === 'start') { Player.resume(); Kids.back(); Pass.back(); Newer.back(); if (!N.noauto) setTimeout(Main.auto, 4000); } else if (kind === 'file') { var b = null; try { b = JSON.parse(x); } catch (e) { } if (b && b.app === 'relay') First.file(b); else toast('That file is not a Vaja backup.'); } else if (kind === 'kept') { if (x) Stick.kept(); } else if (kind === 'saved') { if (x) { Stick.sent = Stick.sum(); Stick.kept(); if (stack.length === 1) Main.back(); } toast(x ? 'Backup saved' + (N.savePlace && N.savePlace() ? ' as ' + N.savePlace() : '') : 'Could not save the backup.'); if (x && Main.closing) Main.shut(); Main.closing = false; } else if (kind === 'novlc') First.noVlc(); else if (kind === 'never') toast('VLC is not installed. You can get it free from ' + (PC ? 'videolan.org.' : 'your app store.'));
 };
-push(Main); if (login()) { First.look(); if (!Here.back()) Main.go(startWith()[0], true); } else Main.go('settings', true);
+push(Main); if (login()) { First.look(); Ts.ask(login()); if (!Here.back()) Main.go(startWith()[0], true); } else Main.go('settings', true);
 if (!N.noauto || N.helper) Pass.begin();
 if (!N.noauto) { setTimeout(function () { Stick.greet(true); }, 2500); setTimeout(Main.auto, 6000); setInterval(Main.auto, 6e5); }
 </script><script>N.boot();</script>
