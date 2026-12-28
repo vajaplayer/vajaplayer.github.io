@@ -2696,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.9', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.11', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -2779,7 +2779,7 @@ var N = (function () {
   function hls() { return !!(window.Hls && Hls.isSupported()); }
   function far_(url) { return Object.keys(far[host(url)] || {}).length > 1; }
   function pick(url) { return hls() && (!can() || !(soft || other[url] === 'first' || far_(url))); }
-  function swap(s, to) { if (Date.now() - (swapped[s.url] || 0) < 60000 || soft || (to === 'second' ? s.second || !hls() : !s.second || !can())) return false; swapped[s.url] = Date.now(); if (to === 'first') other[s.url] = to; else { delete other[s.url]; delete far[host(s.url)]; } start(s.url); return true; }
+  function swap(s, to, why) { if (Date.now() - (swapped[s.url] || 0) < 60000 || soft || (to === 'second' ? s.second || !hls() : !s.second || !can())) return false; swapped[s.url] = Date.now(); note('changes player: ' + why); if (to === 'first') other[s.url] = to; else { delete other[s.url]; delete far[host(s.url)]; } start(s.url); return true; }
   function host(u) { return (/^https?:\/\/[^/]+/i.exec(u) || [''])[0]; }
   /* What happened since Vaja was opened, for Stream Details: seconds and a word. A channel that can't get going on John's iPhone only does that right after opening. */
   var born = Date.now(), notes = [];
@@ -2788,11 +2788,11 @@ var N = (function () {
   function start(url) {
     kill(); var s = S = { url: url, t0: Date.now(), state: 0, want: true, last: -1, still: 0, frames: 0, fps: 0, gaps: [], seen: 0, second: pick(url) }; state(s, 2);
     if (soft && !hls()) { setTimeout(function () { fail(s, 4005, 0, 'no second player'); }, 50); return; }
-    note(s.second ? 'opens' : 'opens in Apple\'s'); clear();
+    note(s.second ? 'opens' : 'opens in ' + (IOS ? 'Apple\u2019s' : 'the browser\u2019s')); clear();
     if (s.second) {
       vid.disableRemotePlayback = true; var h = s.h = new Hls({ maxBufferLength: 30, backBufferLength: 60, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 3, fragLoadingMaxRetry: 4 });
       h.on(Hls.Events.BUFFER_CODECS, function (e, d) { s.codecs = d; });
-      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (S === s) note(d.details + (c ? ' ' + c : '')); if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400)) { if (d.type === 'networkError' && !s.began && d.details === 'manifestLoadError' && navigator.onLine !== false) { var o = host(s.url); (far[o] = far[o] || {})[s.url] = 1; } if (swap(s, 'first')) return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
+      h.on(Hls.Events.ERROR, function (e, d) { if (!d.fatal) return; var c = d.response && d.response.code; if (S === s) note(d.details + (c ? ' ' + c : '')); if (d.type === 'mediaError' && !s.again && d.details !== 'bufferAddCodecError' && d.details !== 'manifestIncompatibleCodecsError') { s.again = true; h.recoverMediaError(); return; } if (S === s && !(c >= 400)) { if (d.type === 'networkError' && !s.began && d.details === 'manifestLoadError' && navigator.onLine !== false) { var o = host(s.url); (far[o] = far[o] || {})[s.url] = 1; } if (swap(s, 'first', d.details)) return; } fail(s, d.type === 'networkError' ? 2004 : d.type === 'mediaError' ? 4003 : 3001, c >= 400 ? c : 0, d.details); });
       h.loadSource(url); h.attachMedia(vid);
     } else { vid.disableRemotePlayback = false; vid.src = url; }
     if (s.want) play(s); count(s); s.t = setInterval(function () { beat(s); }, 100);
@@ -2825,15 +2825,16 @@ var N = (function () {
   }
   /* Moving time means it plays. Some browsers say nothing else about a live stream. */
   function beat(s) {
-    if (S !== s) return; var t = vid.currentTime, now = Date.now(); if (t !== s.last) { if (s.last >= 0 && t > s.last) { s.moved = now; if (!s.began) s.began = now; } s.last = t; }
+    if (S !== s || document.hidden) return; var t = vid.currentTime, now = Date.now(); if (t !== s.last) { if (s.last >= 0 && t > s.last) { s.moved = now; if (!s.began) s.began = now; } s.last = t; }
     var x = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null, n = x ? x.totalVideoFrames : 0; if (n > 0) s.real = true; s.frames = s.real ? n : Math.round(t * 25);
     if (!s.want) { if (s.shown) state(s, 3); return; } if (vid.paused && !vid.ended && s.shown && !full && !q('unmute')) { if (now - (s.nudge || 0) > 1500) { s.nudge = now; play(s); } }
-    var going = s.moved && now - s.moved < 700, pic = vid.videoWidth > 0; if (going && !pic && !s.second && now - s.began > 6000 && swap(s, 'second')) return;
+    var going = s.moved && now - s.moved < 700, pic = vid.videoWidth > 0; if (pic) s.pic = true; // an iPhone takes the picture away while someone leaves: only a channel that never had one needs the other player
+    if (going && !s.pic && !s.second && now - s.began > 6000 && swap(s, 'second', 'no picture')) return;
     if (kick(s, now, going)) { if (s.shown && now - (s.moved || 0) > 1200) state(s, 2); return; }
-    if (!s.second && s.began && !vid.ended && now - s.moved > STUCK && s.moved - s.began < EARLY && swap(s, 'second')) return;
+    if (!s.second && s.began && !vid.ended && now - s.moved > STUCK && s.moved - s.began < EARLY && swap(s, 'second', 'frozen')) return;
     /* hls.js gives sound and no picture, or has video saved up and its clock stands still: the backup */
-    if (s.second && going && !pic && now - s.began > 6000 && swap(s, 'first')) return;
-    if (s.second && !going && !vid.ended && !full && !q('unmute') && ahead() > 3) { if (!s.stood) s.stood = now; if (now - s.stood > FROZEN && swap(s, 'first')) return; } else s.stood = 0;
+    if (s.second && going && !s.pic && now - s.began > 6000 && swap(s, 'first', 'no picture')) return;
+    if (s.second && !going && !vid.ended && !full && !q('unmute') && ahead() > 3) { if (!s.stood) s.stood = now; if (now - s.stood > FROZEN && swap(s, 'first', 'frozen')) return; } else s.stood = 0;
     if (going && (pic || now - s.began > 6000)) { if (!s.shown) { s.shown = true; s.took = now - s.t0; shown(); } state(s, 3); } else if (!going && s.shown && now - (s.moved || 0) > 1200) state(s, 2);
   }
   /* The frame rate, from the times of the frames shown */
@@ -2894,7 +2895,8 @@ var N = (function () {
   function pickFile() { var i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; i.onchange = function () { var f = i.files[0]; i.remove(); if (f) f.text().then(function (t) { say('file', t); }); }; document.body.append(i); i.click(); }
 
   // -------------------------------------------------------------- Leaving and coming back, the first touch, and the browser's Back
-  var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); note('left'); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; note('back'); say('start'); newest(); } });
+  var out = false; window.addEventListener('pagehide', function () { if (!out && window.Here) Here.save(); }); document.addEventListener('visibilitychange', function () { if (document.hidden) { if (out) return; out = true; if (window.Here) Here.save(); note('left'); kill(); if (window.onNative) window.onNative('leave'); } else if (out) { out = false; note('back'); other = {}; swapped = {}; // a fresh start with Vaja's own player
+      say('start'); newest(); } });
   document.addEventListener('touchend', function () { if (!blessed) { blessed = true; if (IOS) wake(); if (!S) vid.load(); } }, true); // a video touched once may start by itself later
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); }); document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   function back() {
@@ -2923,7 +2925,7 @@ var N = (function () {
     page: true, shows: VERSION, log: function () { return notes.join(', '); }, busyNow: busyNow, updating: function (q) { quiet = q; put_off = false; }, updated: function () { quiet = false; put_off = false; }, boot: boot, bars: function () { return !(navigator.standalone || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches && !document.fullscreenElement); }, safe: SAFE, img: img, load: load, save: save, version: function () { return ''; }, device: device, asks: asks, told: told, moved: moved, take: take, ios: IOS, helper: window.HELPER_ || '',
     agent: function () { }, clearCache: function () { ask_('lists', 'readwrite', function (s) { s.clear(); }).catch(function () { }); }, amazon: function () { return false; }, localState: function () { return ''; }, localSave: function () { return false; }, localRead: function () { return ''; }, localAsk: function () { },
     savePlace: function () { return ''; }, saveFile: saveFile, saveNew: saveFile, saveQuiet: function () { }, pickFile: pickFile, ask: askText, exit: function () { }, setupStart: function () { }, setupStop: function () { }, setupState: function () { },
-    web: function (u) { window.open(u, '_blank', 'noopener'); }, external: external, getVlc: getVlc, wide: wide, direct: function () { }, soft: function (yes) { soft = !!yes; }, redraw: function () { },
+    web: function (u) { window.open(u, '_blank', 'noopener'); }, external: external, getVlc: getVlc, wide: wide, direct: function () { }, soft: function (yes) { if (yes && !soft) note('changes player: picture stopped'); soft = !!yes; }, redraw: function () { },
     play: function (url) { start(url); }, stop: function () { kill(); }, black: function () { vid.style.visibility = 'hidden'; },
     pause: function (yes) { var s = S; if (!s) return; s.want = !yes; if (yes) vid.pause(); else { s.moved = 0; play(s); } }, seek: function () { },
     aspect: function (m, how) { then = m === 1 || m === 2 ? 0 : m; if (how === 2) { pending = true; return; } pending = false; mode = then; fit(); },
@@ -2931,7 +2933,7 @@ var N = (function () {
     status: function () { var s = S; if (!s) return '{}'; return JSON.stringify({ state: s.state, playing: s.want, pos: Math.round(vid.currentTime * 1000), dur: 0, ahead: Math.round(ahead() * 1000), w: vid.videoWidth, h: vid.videoHeight, fps: s.fps, video: vid.videoWidth > 0, frames: s.shown ? s.frames : 0 }); },
     format: function () { var c = S && S.codecs && (S.codecs.video || S.codecs.audiovideo), t = c && c.codec || ''; return JSON.stringify({ name: /^(hvc|hev)/.test(t) ? 'HEVC (H.265)' : /^avc/.test(t) ? 'H.264' : t, h: vid.videoHeight, w: vid.videoWidth }); },
     fixed: function () { return !!(S && !S.second && hls()); },
-    facts: function () { var x = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : {}, f = JSON.parse(this.format()); return JSON.stringify({ device: 'Web ' + VERSION + ', ' + (IOS ? 'iPhone or iPad' : DROID ? 'Android' : 'computer'), screen: innerWidth + 'x' + innerHeight, box: vid.clientWidth + 'x' + vid.clientHeight, video: (f.name ? f.name + ' ' : '') + vid.videoWidth + 'x' + vid.videoHeight, videoBy: S && S.second ? 'the second player' : 'the browser', sound: S && S.took ? 'started in ' + (S.took / 1000).toFixed(1) + ' s' : 'not started', soundBy: 'the browser', shown: x.totalVideoFrames || 0, late: x.droppedVideoFrames || 0, skipped: 0, fed: 0, pos: vid.currentTime * 1000, ahead: ahead() * 1000 }); }
+    facts: function () { var x = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : {}, f = JSON.parse(this.format()); return JSON.stringify({ device: 'Web ' + VERSION + ', ' + (IOS ? 'iPhone or iPad' : DROID ? 'Android' : 'computer'), screen: innerWidth + 'x' + innerHeight, box: vid.clientWidth + 'x' + vid.clientHeight, video: (f.name ? f.name + ' ' : '') + vid.videoWidth + 'x' + vid.videoHeight, videoBy: S && S.second ? 'Vaja\u2019s player' : IOS ? 'Apple\u2019s player' : 'the browser\u2019s player', sound: S && S.took ? 'started in ' + (S.took / 1000).toFixed(1) + ' s' : 'not started', soundBy: 'the browser', shown: x.totalVideoFrames || 0, late: x.droppedVideoFrames || 0, skipped: 0, fed: 0, pos: vid.currentTime * 1000, ahead: ahead() * 1000 }); }
   };
 })();
 </script><script type="text/plain" id="code">/* Finds the same channel, movie or show on a different provider, where ids and spelling differ. */
@@ -5059,7 +5061,7 @@ var Player = (function () {
   var softFor = {}, noSoft = false, effort = null, tooMuch = Infinity, curedIn = '';
   function load_(s) { return (s.w || 0) * (s.h || 0) * (s.fps || 0); }
   function keepsUp(s) {
-    if (!soft || s.state !== 3 || !s.playing || !s.video) { effort = null; return; } var late = s.late || 0, e = effort; if (!e || s.frames < e.f || late < e.l) { effort = { f: s.frames, l: late, bad: 0, good: 0 }; return; }
+    if (true || s.state !== 3 || !s.playing || !s.video) { effort = null; return; } var late = s.late || 0, e = effort; if (!e || s.frames < e.f || late < e.l) { effort = { f: s.frames, l: late, bad: 0, good: 0 }; return; }
     var shown = s.frames - e.f, missed = late - e.l; e.f = s.frames; e.l = late; if (missed > 2 && missed > shown / 4) e.bad++; else e.good++;
     if (e.good >= 8 && e.bad < 2) softFor[about().join('|')] = 1; if (e.bad < 4 || e.bad <= e.good) return;
     if (load_(s)) tooMuch = Math.min(tooMuch, load_(s)); delete softFor[about().join('|')]; effort = null; noSoft = true; cure = 0; apply(0); lastFrames = 0; movingSince = 0; moved = Date.now(); steady = 0; clearTimeout(retryT); msg('Trying another way to play this\u2026');
@@ -5075,7 +5077,7 @@ var Player = (function () {
   /* Is the picture moving? A channel that freezes as it starts is caught in a second and a half. Later on a short hitch gets more patience. */
   function watch() {
     var s = st(), now = Date.now(), late = now - checked > 1000; checked = now; radio(s);
-    if (late || s.state !== 3 || !s.playing || !s.video || !s.frames) { moved = now; movingSince = 0; lastFrames = s.frames || 0; return; }
+    if (document.hidden || late || s.state !== 3 || !s.playing || !s.video || !s.frames) { moved = now; movingSince = 0; lastFrames = s.frames || 0; return; }
     if (s.frames !== lastFrames) { lastFrames = s.frames; moved = now; if (!movingSince) movingSince = now; else if (movingSince > 1 && now - movingSince > 2500) { movingSince = 1; thawed(); } return; }
     if (now - moved > 12000) { moved = now; movingSince = 0; thaw(); } else if (now - moved > 900 && movingSince > 1) movingSince = 0;
   }
@@ -5129,7 +5131,7 @@ var Player = (function () {
     function count() { var l = login(); if (l) check(l).then(function (i) { uses = i.told ? 'Connections in use: ' + i.on + (i.max ? ' of ' + i.max : '') : ''; }, function () { }); }
     function draw() {
       var f = {}; try { f = JSON.parse(N.facts()); } catch (e) { } function rate(k) { return last ? f[k] - last[k] : 0; }
-      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Vaja ' + (N.version ? N.version() : ''), 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'by ' + f.videoBy, 'Sound: ' + f.sound, 'by ' + f.soundBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', uses, 'Fix in use: ' + (cure || N.fixed() ? 'Yes' : 'No'), 'Since opening: ' + N.log(), problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
+      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'Sound: ' + f.sound, 'Played by: ' + f.videoBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', uses, 'Fix in use: ' + (cure || N.fixed() ? 'Yes' : 'No'), 'Since opening: ' + N.log(), problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
     }
     draw(); t = setInterval(draw, 1000); count(); ct = setInterval(count, 15000);
   }
