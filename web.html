@@ -2696,7 +2696,7 @@ var qrcode = function() {
 </script><script>'use strict';
 /* The browser in place of Android: everything the interface calls N, the player behind the page, and the provider's lists. For iPhones. */
 var N = (function () {
-  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.2', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
+  var q = function (i) { return document.getElementById(i); }, VERSION = '1.6.3', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), DROID = /Android/.test(navigator.userAgent), SAFE = location.protocol === 'https:';
   function say(kind, x) { setTimeout(function () { if (window.onNative) window.onNative(kind, x); }, 0); }
 
   // -------------------------------------------------------------- Saved things: small ones in localStorage, the rest in a database that is read before Vaja starts
@@ -3238,7 +3238,7 @@ function check(l) {
   return api(l).then(function (j) {
     var u = j && j.user_info; if (!u || String(u.auth) === '0') throw new Error('The provider refused this login. Check the username and password.');
     var st = String(u.status || 'Active');
-    return { status: st, exp: Number(u.exp_date) || 0, max: Number(u.max_connections) || 0, on: Number(u.active_cons) || 0 };
+    return { status: st, exp: Number(u.exp_date) || 0, max: Number(u.max_connections) || 0, on: Number(u.active_cons) || 0, told: u.active_cons != null && u.active_cons !== '' };
   });
 }
 
@@ -5067,12 +5067,14 @@ var Player = (function () {
   /* When the provider says it added this channel. Lists saved before 2.4 don't have it until the next update. */
   function addedOn(r) { if (r.length < 8) return 'Press Update first'; var t = Number(r[7]) || 0; if (!t) return 'Not sent'; var d = new Date(t > 1e11 ? t : t * 1000); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + clock(+d); }
   function details() {
-    var last = null, t, m = Menu('Stream Details', [], 'Reading\u2026'), hide = m.hide; m.hide = function () { clearInterval(t); hide(); };
+    var last = null, t, ct, uses = '', m = Menu('Stream Details', [], 'Reading\u2026'), hide = m.hide; m.hide = function () { clearInterval(t); clearInterval(ct); hide(); };
+    /* How many streams the provider counts on this login, from any app. Only asked while this is open. */
+    function count() { var l = login(); if (l) check(l).then(function (i) { uses = i.told ? 'Connections in use: ' + i.on + (i.max ? ' of ' + i.max : '') : ''; }, function () { }); }
     function draw() {
       var f = {}; try { f = JSON.parse(N.facts()); } catch (e) { } function rate(k) { return last ? f[k] - last[k] : 0; }
-      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Vaja ' + (N.version ? N.version() : ''), 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'by ' + f.videoBy, 'Sound: ' + f.sound, 'by ' + f.soundBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', 'Fix in use: ' + (cure || N.fixed() ? 'Yes' : 'No'), problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
+      m.note((mode === 'live' ? ['Added by provider: ' + addedOn(row)] : []).concat([f.device, 'Vaja ' + (N.version ? N.version() : ''), 'Screen ' + f.screen + ', picture ' + f.box, 'Video: ' + f.video, 'by ' + f.videoBy, 'Sound: ' + f.sound, 'by ' + f.soundBy, 'Shown ' + f.shown + ' (+' + rate('shown') + '), late ' + f.late + ' (+' + rate('late') + '), skipped ' + f.skipped, 'Clock +' + (rate('pos') / 1000).toFixed(1) + ' s, ahead ' + Math.round((f.ahead || 0) / 1000) + ' s', mode === 'live' ? 'Live type: ' + (/\.ts$/.test(liveUrl()) ? 'MPEG-TS' : 'HLS') : '', uses, 'Fix in use: ' + (cure || N.fixed() ? 'Yes' : 'No'), problem && 'Last problem: ' + problem]).filter(Boolean).join('\n')); last = f;
     }
-    draw(); t = setInterval(draw, 1000);
+    draw(); t = setInterval(draw, 1000); count(); ct = setInterval(count, 15000);
   }
   function trouble() {
     if (held && mode === 'live') { lost = true; N.stop(); return; }
